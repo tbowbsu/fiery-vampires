@@ -1,0 +1,383 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flame/game.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'survivor_game.dart';
+
+void main() {
+  runApp(const VampireSurvivorsApp());
+}
+
+class VampireSurvivorsApp extends StatelessWidget {
+  const VampireSurvivorsApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Nightfall',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark(),
+      home: const SurvivalScreen(),
+    );
+  }
+}
+
+class SurvivalScreen extends StatefulWidget {
+  const SurvivalScreen({super.key});
+
+  @override
+  State<SurvivalScreen> createState() => _SurvivalScreenState();
+}
+
+class _SurvivalScreenState extends State<SurvivalScreen> {
+  final SurvivorGame _game = SurvivorGame();
+  final Set<LogicalKeyboardKey> _pressedKeys = {};
+  final FocusNode _focusNode = FocusNode();
+  Timer? _hudTimer;
+  Vector2 _touchDirection = Vector2.zero();
+
+  @override
+  void initState() {
+    super.initState();
+    _hudTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _hudTimer?.cancel();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      _pressedKeys.add(event.logicalKey);
+    } else if (event is KeyUpEvent) {
+      _pressedKeys.remove(event.logicalKey);
+    }
+
+    _syncMovement();
+    return KeyEventResult.handled;
+  }
+
+  void _syncMovement() {
+    var x = _touchDirection.x;
+    var y = _touchDirection.y;
+    if (_pressedKeys.any(_isLeft)) x -= 1;
+    if (_pressedKeys.any(_isRight)) x += 1;
+    if (_pressedKeys.any(_isUp)) y -= 1;
+    if (_pressedKeys.any(_isDown)) y += 1;
+
+    final length = math.sqrt(x * x + y * y);
+    _game.setMovement(
+      length > 0 ? Vector2(x / length, y / length) : Vector2.zero(),
+    );
+  }
+
+  bool _isLeft(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.keyA || key == LogicalKeyboardKey.arrowLeft;
+
+  bool _isRight(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.keyD || key == LogicalKeyboardKey.arrowRight;
+
+  bool _isUp(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.keyW || key == LogicalKeyboardKey.arrowUp;
+
+  bool _isDown(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.keyS || key == LogicalKeyboardKey.arrowDown;
+
+  void _onJoystickChanged(Vector2 direction) {
+    _touchDirection = direction;
+    _syncMovement();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF101A18),
+      body: Focus(
+        focusNode: _focusNode,
+        autofocus: true,
+        onKeyEvent: _handleKey,
+        onFocusChange: (hasFocus) {
+          if (!hasFocus) {
+            _pressedKeys.clear();
+            _syncMovement();
+          }
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GameWidget<SurvivorGame>(game: _game),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 16,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(),
+                    const Spacer(),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        _JoystickPad(onChanged: _onJoystickChanged),
+                        const Spacer(),
+                        if (_game.isGameOver) _buildGameOverCard(),
+                        const Spacer(),
+                        _buildSurvivalStats(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.nightlight_round, color: Color(0xFFE7B85C), size: 25),
+        const SizedBox(width: 10),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'NIGHTFALL',
+              style: TextStyle(
+                color: Color(0xFFF3E7CE),
+                fontSize: 18,
+                letterSpacing: 4,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              'THE HOLLOW WOODS',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.53),
+                fontSize: 9,
+                letterSpacing: 2,
+              ),
+            ),
+          ],
+        ),
+        const Spacer(),
+        _headerStat('TIME', _formatTime(_game.elapsed)),
+        const SizedBox(width: 24),
+        _headerStat('SOULS', '${_game.kills}'),
+      ],
+    );
+  }
+
+  Widget _headerStat(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.48),
+            fontSize: 9,
+            letterSpacing: 1.8,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          style: const TextStyle(
+            color: Color(0xFFF3E7CE),
+            fontSize: 19,
+            fontWeight: FontWeight.w700,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSurvivalStats() {
+    return SizedBox(
+      width: 176,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            'VITALITY',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.65),
+              fontSize: 9,
+              letterSpacing: 1.7,
+            ),
+          ),
+          const SizedBox(height: 7),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: LinearProgressIndicator(
+              value: _game.health / 100,
+              minHeight: 8,
+              backgroundColor: Colors.white.withValues(alpha: 0.12),
+              color: _game.health > 30
+                  ? const Color(0xFFB64E4B)
+                  : const Color(0xFFE57A53),
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            'WASD / ARROWS TO MOVE',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.45),
+              fontSize: 8,
+              letterSpacing: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGameOverCard() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xE91A2420),
+        border: Border.all(color: const Color(0xFF9A5A4A)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'THE NIGHT CLAIMS YOU',
+            style: TextStyle(
+              color: Color(0xFFF3E7CE),
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.4,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'Survived ${_formatTime(_game.elapsed)}  ·  ${_game.kills} souls',
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
+          ),
+          const SizedBox(height: 10),
+          FilledButton(
+            onPressed: () {
+              _game.restart();
+              setState(() {});
+              _focusNode.requestFocus();
+            },
+            child: const Text('RISE AGAIN'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatTime(double seconds) {
+    final total = seconds.floor();
+    final minutes = (total ~/ 60).toString().padLeft(2, '0');
+    final remainder = (total % 60).toString().padLeft(2, '0');
+    return '$minutes:$remainder';
+  }
+}
+
+class _JoystickPad extends StatefulWidget {
+  const _JoystickPad({required this.onChanged});
+
+  final ValueChanged<Vector2> onChanged;
+
+  @override
+  State<_JoystickPad> createState() => _JoystickPadState();
+}
+
+class _JoystickPadState extends State<_JoystickPad> {
+  Offset _knob = Offset.zero;
+  static const double _radius = 45;
+
+  void _update(Offset position) {
+    var delta = position - const Offset(58, 58);
+    if (delta.distance > _radius) {
+      delta = Offset.fromDirection(delta.direction, _radius);
+    }
+    setState(() => _knob = delta);
+    widget.onChanged(Vector2(delta.dx / _radius, delta.dy / _radius));
+  }
+
+  void _release() {
+    setState(() => _knob = Offset.zero);
+    widget.onChanged(Vector2.zero());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Movement joystick',
+      child: GestureDetector(
+        onPanStart: (details) => _update(details.localPosition),
+        onPanUpdate: (details) => _update(details.localPosition),
+        onPanEnd: (_) => _release(),
+        onPanCancel: _release,
+        child: SizedBox(
+          width: 116,
+          height: 116,
+          child: CustomPaint(
+            painter: _JoystickPainter(_knob),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JoystickPainter extends CustomPainter {
+  const _JoystickPainter(this.knob);
+
+  final Offset knob;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    canvas.drawCircle(
+      center,
+      56,
+      Paint()..color = const Color(0x88404D43),
+    );
+    canvas.drawCircle(
+      center,
+      45,
+      Paint()
+        ..color = const Color(0x336F7D6E)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+    canvas.drawCircle(
+      center + knob,
+      21,
+      Paint()..color = const Color(0xDDD9C49C),
+    );
+    canvas.drawCircle(
+      center + knob,
+      21,
+      Paint()
+        ..color = const Color(0x55FFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_JoystickPainter oldDelegate) => oldDelegate.knob != knob;
+}

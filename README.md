@@ -1,1 +1,18 @@
-# fiery-vampires
+# Nightfall
+
+A small isometric Vampire Survivors-style prototype built with Flutter and
+Flame. Move through the Hollow Woods while creatures close in; your character
+automatically fires at the nearest enemy.
+
+## Run
+
+```sh
+flutter pub get
+flutter run
+```
+
+## Controls
+
+- **WASD** or **arrow keys** to move on desktop.
+- Use the **on-screen joystick** on touch devices.
+- Attacks are automatic; stay moving to avoid enemies.
