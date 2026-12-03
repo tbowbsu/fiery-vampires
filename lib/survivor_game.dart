@@ -3,30 +3,59 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
+enum UpgradeType { criticalChance, damage, moveSpeed, orbitingBlades }
+
+class UpgradeOption {
+  const UpgradeOption({
+    required this.type,
+    required this.title,
+    required this.description,
+  });
+
+  final UpgradeType type;
+  final String title;
+  final String description;
+}
+
 class SurvivorGame extends FlameGame {
   SurvivorGame({this.onGameOver});
 
   static const int pointsPerKill = 100;
+  static const int upgradeScoreInterval = 2500;
 
   final ValueChanged<int>? onGameOver;
   final math.Random _random = math.Random();
   final List<_Enemy> _enemies = [];
   final List<_Bullet> _bullets = [];
+  List<UpgradeOption> _upgradeOptions = [];
   Vector2 _movement = Vector2.zero();
   Vector2 _playerPosition = Vector2.zero();
+  double _orbitAngle = 0;
   double _spawnTimer = 0;
   double _shotTimer = 0;
   double _contactTimer = 0;
   double _elapsed = 0;
   double _health = 100;
+  double _criticalChance = 0;
+  double _moveSpeedMultiplier = 1;
   int _kills = 0;
   int _score = 0;
+  int _nextUpgradeScore = upgradeScoreInterval;
+  int _damage = 1;
+  int _orbitingBlades = 0;
   bool _gameOver = false;
 
   double get elapsed => _elapsed;
   double get health => _health;
   int get kills => _kills;
   int get score => _score;
+  int get damage => _damage;
+  double get criticalChance => _criticalChance;
+  double get moveSpeedMultiplier => _moveSpeedMultiplier;
+  int get orbitingBlades => _orbitingBlades;
+  bool get isChoosingUpgrade => _upgradeOptions.isNotEmpty;
+  List<UpgradeOption> get upgradeOptions =>
+      List<UpgradeOption>.unmodifiable(_upgradeOptions);
   bool get isGameOver => _gameOver;
 
   void setMovement(Vector2 movement) {
@@ -36,11 +65,11 @@ class SurvivorGame extends FlameGame {
   @override
   void update(double dt) {
     super.update(dt);
-    if (_gameOver) return;
+    if (_gameOver || isChoosingUpgrade) return;
 
     _elapsed += dt;
     if (_movement.length2 > 0) {
-      _playerPosition += _movement * (185 * dt);
+      _playerPosition += _movement * (185 * _moveSpeedMultiplier * dt);
     }
 
     _spawnTimer -= dt;
@@ -56,6 +85,13 @@ class SurvivorGame extends FlameGame {
     }
 
     _updateBullets(dt);
+    _updateOrbitingBlades(dt);
+    if (_score >= _nextUpgradeScore) {
+      _nextUpgradeScore += upgradeScoreInterval;
+      _upgradeOptions = _createUpgradeOptions();
+      return;
+    }
+
     _updateEnemies(dt);
 
     if (_health <= 0) {
@@ -71,7 +107,8 @@ class SurvivorGame extends FlameGame {
     final distance = 520 + _random.nextDouble() * 260;
     _enemies.add(
       _Enemy(
-        position: _playerPosition +
+        position:
+            _playerPosition +
             Vector2(math.cos(angle) * distance, math.sin(angle) * distance),
         speed: 30 + _random.nextDouble() * 11,
         health: 2,
@@ -93,10 +130,17 @@ class SurvivorGame extends FlameGame {
 
     final direction = nearest.position - _playerPosition;
     direction.normalize();
+    final guaranteedCriticals = _criticalChance.floor();
+    final extraCritical =
+        _random.nextDouble() < _criticalChance - guaranteedCriticals ? 1 : 0;
+    final criticalCount = guaranteedCriticals + extraCritical;
+    final isCritical = criticalCount > 0;
     _bullets.add(
       _Bullet(
         position: _playerPosition + direction * 18,
         velocity: direction * 480,
+        damage: _damage * (criticalCount + 1),
+        isCritical: isCritical,
       ),
     );
   }
@@ -108,17 +152,95 @@ class SurvivorGame extends FlameGame {
       for (final enemy in _enemies) {
         if ((enemy.position - bullet.position).length2 < 21 * 21) {
           bullet.life = 0;
-          enemy.health -= 1;
+          enemy.health -= bullet.damage;
           break;
         }
       }
     }
     _bullets.removeWhere((bullet) => bullet.life <= 0);
 
+    _awardDefeatedEnemies();
+  }
+
+  void _updateOrbitingBlades(double dt) {
+    if (_orbitingBlades == 0) return;
+    _orbitAngle = (_orbitAngle + dt * 2.8) % (math.pi * 2);
+
+    for (final enemy in _enemies) {
+      enemy.orbitHitCooldown = math.max(0, enemy.orbitHitCooldown - dt);
+      if (enemy.orbitHitCooldown > 0) continue;
+
+      for (var index = 0; index < _orbitingBlades; index++) {
+        final angle = _orbitAngle + math.pi * 2 * index / _orbitingBlades;
+        final bladePosition =
+            _playerPosition +
+            Vector2(math.cos(angle) * 48, math.sin(angle) * 48);
+        if ((enemy.position - bladePosition).length2 <= 16 * 16) {
+          enemy.health -= 1;
+          enemy.orbitHitCooldown = 0.65;
+          break;
+        }
+      }
+    }
+
+    _awardDefeatedEnemies();
+  }
+
+  void _awardDefeatedEnemies() {
     final defeated = _enemies.where((enemy) => enemy.health <= 0).toList();
     _kills += defeated.length;
     _score += defeated.length * pointsPerKill;
     _enemies.removeWhere((enemy) => enemy.health <= 0);
+  }
+
+  List<UpgradeOption> _createUpgradeOptions() {
+    final options = [
+      UpgradeOption(
+        type: UpgradeType.criticalChance,
+        title: 'DEADLY PRECISION',
+        description:
+            '+10% crit chance (currently ${(_criticalChance * 100).round()}%). '
+            'Chance above 100% adds more crit damage.',
+      ),
+      UpgradeOption(
+        type: UpgradeType.damage,
+        title: 'BLOOD FOR POWER',
+        description: '+1 projectile damage ($_damage → ${_damage + 1}).',
+      ),
+      UpgradeOption(
+        type: UpgradeType.moveSpeed,
+        title: 'NIGHT WIND',
+        description:
+            '+10% movement speed (currently '
+            '+${((_moveSpeedMultiplier - 1) * 100).round()}%).',
+      ),
+      UpgradeOption(
+        type: UpgradeType.orbitingBlades,
+        title: _orbitingBlades == 0 ? 'VESPER ORBIT' : 'WIDER ORBIT',
+        description: _orbitingBlades == 0
+            ? 'Summon a rotating orb that damages enemies on contact.'
+            : 'Add a rotating orb ($_orbitingBlades → ${_orbitingBlades + 1}).',
+      ),
+    ]..shuffle(_random);
+    return options.take(3).toList(growable: false);
+  }
+
+  void chooseUpgrade(UpgradeType type) {
+    if (!_upgradeOptions.any((option) => option.type == type)) {
+      throw StateError('That upgrade is not currently offered.');
+    }
+
+    switch (type) {
+      case UpgradeType.criticalChance:
+        _criticalChance += 0.1;
+      case UpgradeType.damage:
+        _damage += 1;
+      case UpgradeType.moveSpeed:
+        _moveSpeedMultiplier += 0.1;
+      case UpgradeType.orbitingBlades:
+        _orbitingBlades += 1;
+    }
+    _upgradeOptions = [];
   }
 
   void _updateEnemies(double dt) {
@@ -146,8 +268,15 @@ class SurvivorGame extends FlameGame {
     _contactTimer = 0;
     _elapsed = 0;
     _health = 100;
+    _criticalChance = 0;
+    _moveSpeedMultiplier = 1;
     _kills = 0;
     _score = 0;
+    _nextUpgradeScore = upgradeScoreInterval;
+    _damage = 1;
+    _orbitingBlades = 0;
+    _orbitAngle = 0;
+    _upgradeOptions = [];
     _gameOver = false;
   }
 
@@ -165,24 +294,35 @@ class SurvivorGame extends FlameGame {
 
     final center = Offset(width / 2, height * 0.49);
     _drawGround(canvas, center);
+    _drawOrbitTrack(canvas, center);
 
     for (final bullet in _bullets) {
       final point = _screenPosition(bullet.position, center);
       canvas.drawCircle(
         point,
-        4.5,
+        bullet.isCritical ? 6 : 4.5,
         Paint()
-          ..color = const Color(0xFFFFD886)
+          ..color = bullet.isCritical
+              ? const Color(0xFFFF775C)
+              : const Color(0xFFFFD886)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
-      canvas.drawCircle(point, 2.4, Paint()..color = const Color(0xFFFFEDB0));
+      canvas.drawCircle(
+        point,
+        bullet.isCritical ? 3 : 2.4,
+        Paint()..color = const Color(0xFFFFEDB0),
+      );
     }
 
-    final actors = <_Actor>[
-      for (final enemy in _enemies) _Actor(enemy.position, enemy: enemy),
-      _Actor(_playerPosition, isPlayer: true),
-    ]..sort((a, b) => (a.position.x + a.position.y)
-        .compareTo(b.position.x + b.position.y));
+    final actors =
+        <_Actor>[
+          for (final enemy in _enemies) _Actor(enemy.position, enemy: enemy),
+          _Actor(_playerPosition, isPlayer: true),
+        ]..sort(
+          (a, b) => (a.position.x + a.position.y).compareTo(
+            b.position.x + b.position.y,
+          ),
+        );
 
     for (final actor in actors) {
       final point = _screenPosition(actor.position, center);
@@ -191,6 +331,40 @@ class SurvivorGame extends FlameGame {
       } else {
         _drawEnemy(canvas, point, actor.enemy!);
       }
+    }
+    _drawOrbitingBlades(canvas, center);
+  }
+
+  void _drawOrbitTrack(Canvas canvas, Offset center) {
+    if (_orbitingBlades == 0) return;
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: center,
+        width: 48 * 2 * 0.72,
+        height: 48 * 2 * 0.36,
+      ),
+      Paint()
+        ..color = const Color(0x557A584A)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  void _drawOrbitingBlades(Canvas canvas, Offset center) {
+    for (var index = 0; index < _orbitingBlades; index++) {
+      final angle = _orbitAngle + math.pi * 2 * index / _orbitingBlades;
+      final worldPosition =
+          _playerPosition + Vector2(math.cos(angle) * 48, math.sin(angle) * 48);
+      final point = _screenPosition(worldPosition, center);
+      canvas.drawCircle(
+        point,
+        10,
+        Paint()
+          ..color = const Color(0xCCB84D56)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      );
+      canvas.drawCircle(point, 6, Paint()..color = const Color(0xFFFFB278));
+      canvas.drawCircle(point, 2.5, Paint()..color = const Color(0xFFFFE6B5));
     }
   }
 
@@ -235,10 +409,7 @@ class SurvivorGame extends FlameGame {
   Offset _screenPosition(Vector2 worldPosition, Offset center) {
     final dx = worldPosition.x - _playerPosition.x;
     final dy = worldPosition.y - _playerPosition.y;
-    return Offset(
-      center.dx + (dx - dy) * 0.72,
-      center.dy + (dx + dy) * 0.36,
-    );
+    return Offset(center.dx + (dx - dy) * 0.72, center.dy + (dx + dy) * 0.36);
   }
 
   void _drawPlayer(Canvas canvas, Offset point) {
@@ -249,7 +420,12 @@ class SurvivorGame extends FlameGame {
     final cloak = Path()
       ..moveTo(point.dx - 13, point.dy - 5)
       ..quadraticBezierTo(point.dx - 17, point.dy + 9, point.dx, point.dy + 16)
-      ..quadraticBezierTo(point.dx + 17, point.dy + 9, point.dx + 13, point.dy - 5)
+      ..quadraticBezierTo(
+        point.dx + 17,
+        point.dy + 9,
+        point.dx + 13,
+        point.dy - 5,
+      )
       ..close();
     canvas.drawPath(cloak, Paint()..color = const Color(0xFF763C46));
     canvas.drawCircle(
@@ -308,22 +484,26 @@ class SurvivorGame extends FlameGame {
 }
 
 class _Enemy {
-  _Enemy({
-    required this.position,
-    required this.speed,
-    required this.health,
-  });
+  _Enemy({required this.position, required this.speed, required this.health});
 
   final Vector2 position;
   final double speed;
   int health;
+  double orbitHitCooldown = 0;
 }
 
 class _Bullet {
-  _Bullet({required this.position, required this.velocity});
+  _Bullet({
+    required this.position,
+    required this.velocity,
+    required this.damage,
+    required this.isCritical,
+  });
 
   final Vector2 position;
   final Vector2 velocity;
+  final int damage;
+  final bool isCritical;
   double life = 2.0;
 }
 

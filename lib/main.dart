@@ -158,6 +158,11 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 ),
               ),
             ),
+            if (_game.isChoosingUpgrade)
+              UpgradeSelectionOverlay(
+                options: _game.upgradeOptions,
+                onSelected: _game.chooseUpgrade,
+              ),
             if (_game.isGameOver)
               GameOverOverlay(
                 elapsed: _formatTime(_game.elapsed),
@@ -351,7 +356,9 @@ class GameOverOverlay extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     'Survived $elapsed  ·  $kills souls',
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.7),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -377,6 +384,150 @@ class GameOverOverlay extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class UpgradeSelectionOverlay extends StatelessWidget {
+  const UpgradeSelectionOverlay({
+    required this.options,
+    required this.onSelected,
+    super.key,
+  });
+
+  final List<UpgradeOption> options;
+  final ValueChanged<UpgradeType> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xD90C120F),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 850),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A2420),
+                border: Border.all(color: const Color(0xFFE7B85C), width: 2),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x99000000),
+                    blurRadius: 32,
+                    offset: Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.inventory_2,
+                    color: Color(0xFFE7B85C),
+                    size: 38,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'A HAUNTED CACHE',
+                    style: TextStyle(
+                      color: Color(0xFFF3E7CE),
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Choose one powerful upgrade',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 14,
+                    runSpacing: 14,
+                    children: [
+                      for (final option in options)
+                        _UpgradeChest(
+                          option: option,
+                          onTap: () => onSelected(option.type),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpgradeChest extends StatelessWidget {
+  const _UpgradeChest({required this.option, required this.onTap});
+
+  final UpgradeOption option;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 230,
+      child: Material(
+        color: const Color(0xFF26342C),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: ValueKey(option.type),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 190),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFF596B55)),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.inventory_2,
+                  color: Color(0xFFD8A94F),
+                  size: 42,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  option.title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFFF3E7CE),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  option.description,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.68),
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -495,9 +646,7 @@ class _JoystickPadState extends State<_JoystickPad> {
         child: SizedBox(
           width: 116,
           height: 116,
-          child: CustomPaint(
-            painter: _JoystickPainter(_knob),
-          ),
+          child: CustomPaint(painter: _JoystickPainter(_knob)),
         ),
       ),
     );
@@ -512,11 +661,7 @@ class _JoystickPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    canvas.drawCircle(
-      center,
-      56,
-      Paint()..color = const Color(0x88404D43),
-    );
+    canvas.drawCircle(center, 56, Paint()..color = const Color(0x88404D43));
     canvas.drawCircle(
       center,
       45,

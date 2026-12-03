@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fiery_vampires/main.dart';
+import 'package:fiery_vampires/survivor_game.dart';
 
 void main() {
   setUp(() {
@@ -44,5 +45,44 @@ void main() {
 
     await tester.tap(find.text('RISE AGAIN'));
     expect(restarted, isTrue);
+  });
+
+  testWidgets('offers three upgrade chests and reports the selected choice', (
+    tester,
+  ) async {
+    UpgradeType? selected;
+    final options = [
+      const UpgradeOption(
+        type: UpgradeType.criticalChance,
+        title: 'DEADLY PRECISION',
+        description: '+25% critical chance.',
+      ),
+      const UpgradeOption(
+        type: UpgradeType.damage,
+        title: 'BLOOD FOR POWER',
+        description: '+1 projectile damage.',
+      ),
+      const UpgradeOption(
+        type: UpgradeType.orbitingBlades,
+        title: 'VESPER ORBIT',
+        description: 'Summon a rotating orb.',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpgradeSelectionOverlay(
+            options: options,
+            onSelected: (type) => selected = type,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('A HAUNTED CACHE'), findsOneWidget);
+    expect(find.byType(Icon), findsNWidgets(4));
+    await tester.tap(find.text('VESPER ORBIT'));
+    expect(selected, UpgradeType.orbitingBlades);
   });
 }
