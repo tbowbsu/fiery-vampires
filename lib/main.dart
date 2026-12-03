@@ -186,6 +186,17 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 options: _game.upgradeOptions,
                 onSelected: _game.chooseUpgrade,
               ),
+            if (_game.isBossAlive)
+              Positioned(
+                top: 76,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: _BossHealthBar(
+                    healthFraction: _game.bossHealthFraction,
+                  ),
+                ),
+              ),
             if (_game.isGameOver)
               GameOverOverlay(
                 elapsed: _formatTime(_game.elapsed),
@@ -392,6 +403,48 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
     final minutes = (total ~/ 60).toString().padLeft(2, '0');
     final remainder = (total % 60).toString().padLeft(2, '0');
     return '$minutes:$remainder';
+  }
+}
+
+class _BossHealthBar extends StatelessWidget {
+  const _BossHealthBar({required this.healthFraction});
+
+  final double healthFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 300,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xDD1A2420),
+        border: Border.all(color: const Color(0xFF9A5A4A)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        children: [
+          const Text(
+            'THE HOLLOW WARDEN',
+            style: TextStyle(
+              color: Color(0xFFF3E7CE),
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+              value: healthFraction,
+              minHeight: 8,
+              backgroundColor: Colors.white.withValues(alpha: 0.12),
+              color: const Color(0xFFD9545E),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

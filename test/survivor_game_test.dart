@@ -90,6 +90,28 @@ void main() {
     expect(game.maxLives, SurvivorGame.startingLives + 1);
     expect(game.lives, SurvivorGame.startingLives + 1);
   });
+
+  test(
+    'boss appears after two minutes and killing it opens upgrade chests',
+    () {
+      final game = SurvivorGame(random: math.Random(4));
+
+      game.update(SurvivorGame.bossSpawnTime - 1);
+      expect(game.isBossAlive, isFalse);
+
+      game.update(1);
+      expect(game.isBossAlive, isTrue);
+      expect(game.bossHealthFraction, 1);
+
+      game.update(SurvivorGame.bossProjectileInterval);
+      expect(game.bossProjectileCount, greaterThan(0));
+
+      game.damageBoss(SurvivorGame.bossStartingHealth);
+      expect(game.isBossAlive, isFalse);
+      expect(game.isChoosingUpgrade, isTrue);
+      expect(game.upgradeOptions, hasLength(3));
+    },
+  );
 }
 
 void _chooseUpgradeUntil(

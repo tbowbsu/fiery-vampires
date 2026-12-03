@@ -16,6 +16,9 @@ speed, then 25%, then freezes them for eight seconds (30-second cooldown).
 Dash Boots dodge-roll through enemies with 0.3 seconds of invulnerability;
 each pickup adds 20% roll distance and reduces their cooldown by one second,
 down to three seconds.
+At two minutes, the Hollow Warden arrives with a large health pool, heavier
+contact damage, and slow projectiles fired every two seconds. Defeating it
+opens an upgrade chest selection.
 
 ## Run
 
