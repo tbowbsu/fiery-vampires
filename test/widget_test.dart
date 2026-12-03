@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fiery_vampires/main.dart';
@@ -10,5 +11,29 @@ void main() {
     expect(find.text('NIGHTFALL'), findsOneWidget);
     expect(find.text('THE HOLLOW WOODS'), findsOneWidget);
     expect(find.text('WASD / ARROWS TO MOVE'), findsOneWidget);
+  });
+
+  testWidgets('shows the ad slot and restart action on the death overlay', (
+    tester,
+  ) async {
+    var restarted = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GameOverOverlay(
+            elapsed: '01:23',
+            kills: 12,
+            onRestart: () => restarted = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('THE NIGHT CLAIMS YOU'), findsOneWidget);
+    expect(find.text('AD GOES HERE'), findsOneWidget);
+    expect(find.text('Survived 01:23  ·  12 souls'), findsOneWidget);
+
+    await tester.tap(find.text('RISE AGAIN'));
+    expect(restarted, isTrue);
   });
 }

@@ -16,3 +16,7 @@ flutter run
 - **WASD** or **arrow keys** to move on desktop.
 - Use the **on-screen joystick** on touch devices.
 - Attacks are automatic; stay moving to avoid enemies.
+
+When you die, a results overlay displays a reserved ad area. Replace the
+`AdPlaceholder` widget in `lib/main.dart` with the ad provider widget when
+integrating an ad SDK.

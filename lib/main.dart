@@ -130,7 +130,6 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                       children: [
                         _JoystickPad(onChanged: _onJoystickChanged),
                         const Spacer(),
-                        if (_game.isGameOver) _buildGameOverCard(),
                         const Spacer(),
                         _buildSurvivalStats(),
                       ],
@@ -139,6 +138,16 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 ),
               ),
             ),
+            if (_game.isGameOver)
+              GameOverOverlay(
+                elapsed: _formatTime(_game.elapsed),
+                kills: _game.kills,
+                onRestart: () {
+                  _game.restart();
+                  setState(() {});
+                  _focusNode.requestFocus();
+                },
+              ),
           ],
         ),
       ),
@@ -248,49 +257,132 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
     );
   }
 
-  Widget _buildGameOverCard() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: const Color(0xE91A2420),
-        border: Border.all(color: const Color(0xFF9A5A4A)),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'THE NIGHT CLAIMS YOU',
-            style: TextStyle(
-              color: Color(0xFFF3E7CE),
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.4,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'Survived ${_formatTime(_game.elapsed)}  ·  ${_game.kills} souls',
-            style: TextStyle(color: Colors.white.withValues(alpha: 0.65)),
-          ),
-          const SizedBox(height: 10),
-          FilledButton(
-            onPressed: () {
-              _game.restart();
-              setState(() {});
-              _focusNode.requestFocus();
-            },
-            child: const Text('RISE AGAIN'),
-          ),
-        ],
-      ),
-    );
-  }
-
   String _formatTime(double seconds) {
     final total = seconds.floor();
     final minutes = (total ~/ 60).toString().padLeft(2, '0');
     final remainder = (total % 60).toString().padLeft(2, '0');
     return '$minutes:$remainder';
+  }
+}
+
+class GameOverOverlay extends StatelessWidget {
+  const GameOverOverlay({
+    required this.elapsed,
+    required this.kills,
+    required this.onRestart,
+    super.key,
+  });
+
+  final String elapsed;
+  final int kills;
+  final VoidCallback onRestart;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xC9101714),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A2420),
+                border: Border.all(color: const Color(0xFF9A5A4A), width: 2),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x88000000),
+                    blurRadius: 32,
+                    offset: Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.nightlight_round,
+                    color: Color(0xFFE7B85C),
+                    size: 34,
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'THE NIGHT CLAIMS YOU',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Color(0xFFF3E7CE),
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Survived $elapsed  ·  $kills souls',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
+                  ),
+                  const SizedBox(height: 20),
+                  const AdPlaceholder(),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: onRestart,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 8,
+                      ),
+                      child: Text('RISE AGAIN'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AdPlaceholder extends StatelessWidget {
+  const AdPlaceholder({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Replace this widget with the chosen ad provider's widget when integrating ads.
+    return Container(
+      width: double.infinity,
+      height: 220,
+      decoration: BoxDecoration(
+        color: const Color(0xFF101714),
+        border: Border.all(color: const Color(0xFF46534A)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.ads_click,
+            size: 30,
+            color: Colors.white.withValues(alpha: 0.38),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'AD GOES HERE',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.78),
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 3,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
