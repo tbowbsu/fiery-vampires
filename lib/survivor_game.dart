@@ -10,6 +10,7 @@ enum UpgradeType {
   orbitingBlades,
   stopwatch,
   dashBoots,
+  maxLives,
 }
 
 enum ActiveItem { stopwatch, dashBoots }
@@ -32,6 +33,9 @@ class SurvivorGame extends FlameGame {
 
   static const int pointsPerKill = 100;
   static const int upgradeScoreInterval = 2500;
+  static const int startingLives = 3;
+  static const double lifeDropChance = 0.05;
+  static const double contactDamageCooldown = 1;
   static const double stopwatchDuration = 8;
   static const double stopwatchCooldown = 30;
   static const double dashDuration = 0.3;
@@ -43,6 +47,7 @@ class SurvivorGame extends FlameGame {
   final math.Random _random;
   final List<_Enemy> _enemies = [];
   final List<_Bullet> _bullets = [];
+  final List<_LifePickup> _lifePickups = [];
   List<UpgradeOption> _upgradeOptions = [];
   Vector2 _movement = Vector2.zero();
   Vector2 _playerPosition = Vector2.zero();
@@ -51,7 +56,6 @@ class SurvivorGame extends FlameGame {
   double _shotTimer = 0;
   double _contactTimer = 0;
   double _elapsed = 0;
-  double _health = 100;
   double _criticalChance = 0;
   double _moveSpeedMultiplier = 1;
   double _stopwatchRemaining = 0;
@@ -61,6 +65,8 @@ class SurvivorGame extends FlameGame {
   double _dashCooldownRemaining = 0;
   int _kills = 0;
   int _score = 0;
+  int _lives = startingLives;
+  int _maxLives = startingLives;
   int _nextUpgradeScore = upgradeScoreInterval;
   int _damage = 1;
   int _orbitingBlades = 0;
@@ -73,7 +79,8 @@ class SurvivorGame extends FlameGame {
   bool _gameOver = false;
 
   double get elapsed => _elapsed;
-  double get health => _health;
+  int get lives => _lives;
+  int get maxLives => _maxLives;
   int get kills => _kills;
   int get score => _score;
   int get damage => _damage;
@@ -184,6 +191,7 @@ class SurvivorGame extends FlameGame {
         );
       }
     }
+    _updateLifePickups(dt);
 
     _spawnTimer -= dt * worldTimeScale;
     if (_spawnTimer <= 0 && _enemies.length < 36) {
@@ -207,8 +215,8 @@ class SurvivorGame extends FlameGame {
 
     _updateEnemies(dt, worldTimeScale);
 
-    if (_health <= 0) {
-      _health = 0;
+    if (_lives <= 0) {
+      _lives = 0;
       _gameOver = true;
       _movement = Vector2.zero();
       onGameOver?.call(_score);
@@ -303,7 +311,25 @@ class SurvivorGame extends FlameGame {
     final defeated = _enemies.where((enemy) => enemy.health <= 0).toList();
     _kills += defeated.length;
     awardPoints(defeated.length * pointsPerKill);
+    for (final enemy in defeated) {
+      if (_lives < _maxLives && _random.nextDouble() < lifeDropChance) {
+        _lifePickups.add(
+          _LifePickup(position: Vector2(enemy.position.x, enemy.position.y)),
+        );
+      }
+    }
     _enemies.removeWhere((enemy) => enemy.health <= 0);
+  }
+
+  void _updateLifePickups(double dt) {
+    for (final pickup in _lifePickups) {
+      pickup.remainingLifetime -= dt;
+      if ((pickup.position - _playerPosition).length2 <= 28 * 28) {
+        if (_lives < _maxLives) _lives += 1;
+        pickup.remainingLifetime = 0;
+      }
+    }
+    _lifePickups.removeWhere((pickup) => pickup.remainingLifetime <= 0);
   }
 
   List<UpgradeOption> _createUpgradeOptions() {
@@ -333,6 +359,11 @@ class SurvivorGame extends FlameGame {
         description: _orbitingBlades == 0
             ? 'Summon a rotating orb that damages enemies on contact.'
             : 'Add a rotating orb ($_orbitingBlades → ${_orbitingBlades + 1}).',
+      ),
+      UpgradeOption(
+        type: UpgradeType.maxLives,
+        title: 'EXTRA LIFE',
+        description: '+1 max life and gain one life ($_lives/$_maxLives).',
       ),
     ];
     if (_stopwatchLevel < 3) {
@@ -395,6 +426,9 @@ class SurvivorGame extends FlameGame {
       case UpgradeType.dashBoots:
         _dashBootsLevel += 1;
         _equippedActiveItem = ActiveItem.dashBoots;
+      case UpgradeType.maxLives:
+        _maxLives += 1;
+        _lives += 1;
     }
     _upgradeOptions = [];
   }
@@ -411,8 +445,8 @@ class SurvivorGame extends FlameGame {
         toPlayer.normalize();
         enemy.position.add(toPlayer * (enemy.speed * enemyDt));
       } else if (_contactTimer <= 0 && !isPlayerInvulnerable) {
-        _health -= 8;
-        _contactTimer = 0.62;
+        _lives -= 1;
+        _contactTimer = contactDamageCooldown;
       }
     }
   }
@@ -420,13 +454,15 @@ class SurvivorGame extends FlameGame {
   void restart() {
     _enemies.clear();
     _bullets.clear();
+    _lifePickups.clear();
     _playerPosition = Vector2.zero();
     _movement = Vector2.zero();
     _spawnTimer = 0;
     _shotTimer = 0;
     _contactTimer = 0;
     _elapsed = 0;
-    _health = 100;
+    _lives = startingLives;
+    _maxLives = startingLives;
     _criticalChance = 0;
     _moveSpeedMultiplier = 1;
     _stopwatchRemaining = 0;
@@ -465,6 +501,10 @@ class SurvivorGame extends FlameGame {
     final center = Offset(width / 2, height * 0.49);
     _drawGround(canvas, center);
     _drawOrbitTrack(canvas, center);
+
+    for (final pickup in _lifePickups) {
+      _drawLifePickup(canvas, _screenPosition(pickup.position, center));
+    }
 
     for (final bullet in _bullets) {
       final point = _screenPosition(bullet.position, center);
@@ -536,6 +576,52 @@ class SurvivorGame extends FlameGame {
       canvas.drawCircle(point, 6, Paint()..color = const Color(0xFFFFB278));
       canvas.drawCircle(point, 2.5, Paint()..color = const Color(0xFFFFE6B5));
     }
+  }
+
+  void _drawLifePickup(Canvas canvas, Offset point) {
+    canvas.drawCircle(
+      point,
+      13,
+      Paint()
+        ..color = const Color(0x99E66A67)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+    final heart = Path()
+      ..moveTo(point.dx, point.dy + 8)
+      ..cubicTo(
+        point.dx - 3,
+        point.dy + 4,
+        point.dx - 10,
+        point.dy,
+        point.dx - 8,
+        point.dy - 5,
+      )
+      ..cubicTo(
+        point.dx - 6,
+        point.dy - 11,
+        point.dx - 1,
+        point.dy - 9,
+        point.dx,
+        point.dy - 5,
+      )
+      ..cubicTo(
+        point.dx + 1,
+        point.dy - 9,
+        point.dx + 6,
+        point.dy - 11,
+        point.dx + 8,
+        point.dy - 5,
+      )
+      ..cubicTo(
+        point.dx + 10,
+        point.dy,
+        point.dx + 3,
+        point.dy + 4,
+        point.dx,
+        point.dy + 8,
+      )
+      ..close();
+    canvas.drawPath(heart, Paint()..color = const Color(0xFFFF7772));
   }
 
   void _drawGround(Canvas canvas, Offset center) {
@@ -660,6 +746,13 @@ class _Enemy {
   final double speed;
   int health;
   double orbitHitCooldown = 0;
+}
+
+class _LifePickup {
+  _LifePickup({required this.position});
+
+  final Vector2 position;
+  double remainingLifetime = 20;
 }
 
 class _Bullet {

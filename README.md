@@ -3,10 +3,13 @@
 A small isometric Vampire Survivors-style prototype built with Flutter and
 Flame. Move through the Hollow Woods while creatures close in; your character
 automatically fires at the nearest enemy. Each enemy kill awards 100 points,
-and your best score is saved locally between sessions. Every 2,500 points,
+and you start with three lives; enemy contact costs one life. Enemies have a
+5% chance to drop a collectible life when you are below your maximum. Your
+best score is saved locally between sessions. Every 2,500 points,
 choose one of three chests for a powerful upgrade: critical chance, projectile
-damage, movement speed, or rotating contact-damage orbs. Upgrades can appear
-again and stack; critical chance over 100% adds additional critical damage.
+damage, movement speed, rotating contact-damage orbs, or +1 maximum life
+(which also restores one life). Upgrades can appear again and stack; critical
+chance over 100% adds additional critical damage.
 The shared active item slot is triggered with **E** or its HUD button; picking
 either active item in a chest equips it. The Stopwatch slows enemies to 50%
 speed, then 25%, then freezes them for eight seconds (30-second cooldown).

@@ -276,7 +276,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            'VITALITY',
+            'LIVES  ${_game.lives}/${_game.maxLives}',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.65),
               fontSize: 9,
@@ -284,16 +284,19 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
             ),
           ),
           const SizedBox(height: 7),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: LinearProgressIndicator(
-              value: _game.health / 100,
-              minHeight: 8,
-              backgroundColor: Colors.white.withValues(alpha: 0.12),
-              color: _game.health > 30
-                  ? const Color(0xFFB64E4B)
-                  : const Color(0xFFE57A53),
-            ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 2,
+            children: [
+              for (var index = 0; index < _game.maxLives; index++)
+                Icon(
+                  index < _game.lives ? Icons.favorite : Icons.favorite_border,
+                  color: index < _game.lives
+                      ? const Color(0xFFE16A67)
+                      : Colors.white.withValues(alpha: 0.3),
+                  size: 20,
+                ),
+            ],
           ),
           const SizedBox(height: 7),
           Text(

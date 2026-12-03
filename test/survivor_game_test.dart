@@ -76,6 +76,20 @@ void main() {
       expect(game.dashBootsLevel, 2);
     },
   );
+
+  test('extra life chest increases both current and maximum lives', () {
+    final game = SurvivorGame(random: math.Random(3));
+
+    expect(game.lives, SurvivorGame.startingLives);
+    expect(game.maxLives, SurvivorGame.startingLives);
+
+    _chooseUpgradeUntil(game, UpgradeType.maxLives, 1, (game) {
+      return game.maxLives - SurvivorGame.startingLives;
+    });
+
+    expect(game.maxLives, SurvivorGame.startingLives + 1);
+    expect(game.lives, SurvivorGame.startingLives + 1);
+  });
 }
 
 void _chooseUpgradeUntil(
