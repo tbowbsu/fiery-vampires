@@ -5,6 +5,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'high_score_store.dart';
 import 'survivor_game.dart';
 
 void main() {
@@ -33,18 +34,37 @@ class SurvivalScreen extends StatefulWidget {
 }
 
 class _SurvivalScreenState extends State<SurvivalScreen> {
-  final SurvivorGame _game = SurvivorGame();
+  final HighScoreStore _highScoreStore = HighScoreStore();
   final Set<LogicalKeyboardKey> _pressedKeys = {};
   final FocusNode _focusNode = FocusNode();
   Timer? _hudTimer;
   Vector2 _touchDirection = Vector2.zero();
+  int _highScore = 0;
+  late final SurvivorGame _game = SurvivorGame(
+    onGameOver: (score) {
+      unawaited(_recordHighScore(score));
+    },
+  );
 
   @override
   void initState() {
     super.initState();
+    unawaited(_loadHighScore());
     _hudTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       if (mounted) setState(() {});
     });
+  }
+
+  Future<void> _loadHighScore() async {
+    final highScore = await _highScoreStore.load();
+    if (mounted) {
+      setState(() => _highScore = math.max(_highScore, highScore));
+    }
+  }
+
+  Future<void> _recordHighScore(int score) async {
+    final highScore = await _highScoreStore.record(score);
+    if (mounted) setState(() => _highScore = highScore);
   }
 
   @override
@@ -142,6 +162,8 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
               GameOverOverlay(
                 elapsed: _formatTime(_game.elapsed),
                 kills: _game.kills,
+                score: _game.score,
+                highScore: math.max(_highScore, _game.score),
                 onRestart: () {
                   _game.restart();
                   setState(() {});
@@ -186,6 +208,8 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
         const Spacer(),
         _headerStat('TIME', _formatTime(_game.elapsed)),
         const SizedBox(width: 24),
+        _headerStat('SCORE', '${_game.score}'),
+        const SizedBox(width: 20),
         _headerStat('SOULS', '${_game.kills}'),
       ],
     );
@@ -269,12 +293,16 @@ class GameOverOverlay extends StatelessWidget {
   const GameOverOverlay({
     required this.elapsed,
     required this.kills,
+    required this.score,
+    required this.highScore,
     required this.onRestart,
     super.key,
   });
 
   final String elapsed;
   final int kills;
+  final int score;
+  final int highScore;
   final VoidCallback onRestart;
 
   @override
@@ -325,6 +353,15 @@ class GameOverOverlay extends StatelessWidget {
                     'Survived $elapsed  ·  $kills souls',
                     style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
                   ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _ScoreResult(label: 'SCORE', value: score),
+                      const SizedBox(width: 36),
+                      _ScoreResult(label: 'HIGH SCORE', value: highScore),
+                    ],
+                  ),
                   const SizedBox(height: 20),
                   const AdPlaceholder(),
                   const SizedBox(height: 20),
@@ -344,6 +381,39 @@ class GameOverOverlay extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ScoreResult extends StatelessWidget {
+  const _ScoreResult({required this.label, required this.value});
+
+  final String label;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.55),
+            fontSize: 10,
+            letterSpacing: 1.5,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$value',
+          style: const TextStyle(
+            color: Color(0xFFE7B85C),
+            fontSize: 25,
+            fontWeight: FontWeight.w800,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }

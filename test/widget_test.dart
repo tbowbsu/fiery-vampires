@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fiery_vampires/main.dart';
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
   testWidgets('shows the survival game and movement controls', (tester) async {
     await tester.pumpWidget(const VampireSurvivorsApp());
     await tester.pump();
@@ -23,6 +28,8 @@ void main() {
           body: GameOverOverlay(
             elapsed: '01:23',
             kills: 12,
+            score: 120,
+            highScore: 300,
             onRestart: () => restarted = true,
           ),
         ),
@@ -32,6 +39,8 @@ void main() {
     expect(find.text('THE NIGHT CLAIMS YOU'), findsOneWidget);
     expect(find.text('AD GOES HERE'), findsOneWidget);
     expect(find.text('Survived 01:23  ·  12 souls'), findsOneWidget);
+    expect(find.text('120'), findsOneWidget);
+    expect(find.text('300'), findsOneWidget);
 
     await tester.tap(find.text('RISE AGAIN'));
     expect(restarted, isTrue);

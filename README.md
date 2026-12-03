@@ -2,7 +2,8 @@
 
 A small isometric Vampire Survivors-style prototype built with Flutter and
 Flame. Move through the Hollow Woods while creatures close in; your character
-automatically fires at the nearest enemy.
+automatically fires at the nearest enemy. Each enemy kill awards 100 points,
+and your best score is saved locally between sessions.
 
 ## Run
 

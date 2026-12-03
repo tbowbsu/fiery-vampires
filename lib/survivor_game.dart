@@ -4,6 +4,11 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
 class SurvivorGame extends FlameGame {
+  SurvivorGame({this.onGameOver});
+
+  static const int pointsPerKill = 100;
+
+  final ValueChanged<int>? onGameOver;
   final math.Random _random = math.Random();
   final List<_Enemy> _enemies = [];
   final List<_Bullet> _bullets = [];
@@ -15,11 +20,13 @@ class SurvivorGame extends FlameGame {
   double _elapsed = 0;
   double _health = 100;
   int _kills = 0;
+  int _score = 0;
   bool _gameOver = false;
 
   double get elapsed => _elapsed;
   double get health => _health;
   int get kills => _kills;
+  int get score => _score;
   bool get isGameOver => _gameOver;
 
   void setMovement(Vector2 movement) {
@@ -55,6 +62,7 @@ class SurvivorGame extends FlameGame {
       _health = 0;
       _gameOver = true;
       _movement = Vector2.zero();
+      onGameOver?.call(_score);
     }
   }
 
@@ -109,6 +117,7 @@ class SurvivorGame extends FlameGame {
 
     final defeated = _enemies.where((enemy) => enemy.health <= 0).toList();
     _kills += defeated.length;
+    _score += defeated.length * pointsPerKill;
     _enemies.removeWhere((enemy) => enemy.health <= 0);
   }
 
@@ -138,6 +147,7 @@ class SurvivorGame extends FlameGame {
     _elapsed = 0;
     _health = 100;
     _kills = 0;
+    _score = 0;
     _gameOver = false;
   }
 
