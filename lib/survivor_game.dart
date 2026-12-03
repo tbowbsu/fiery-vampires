@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
+import 'game_audio.dart';
+
 enum UpgradeType {
   criticalChance,
   damage,
@@ -36,6 +38,8 @@ class SurvivorGame extends FlameGame {
   static const int startingLives = 3;
   static const double lifeDropChance = 0.05;
   static const double contactDamageCooldown = 1;
+  static const double hitStopDuration = 0.08;
+  static const double hitInvulnerabilityDuration = 0.5;
   static const double bossSpawnTime = 120;
   static const int bossStartingHealth = 40;
   static const double bossProjectileInterval = 2;
@@ -61,6 +65,8 @@ class SurvivorGame extends FlameGame {
   double _spawnTimer = 0;
   double _shotTimer = 0;
   double _contactTimer = 0;
+  double _hitStopRemaining = 0;
+  double _hitInvulnerabilityRemaining = 0;
   double _elapsed = 0;
   double _criticalChance = 0;
   double _moveSpeedMultiplier = 1;
@@ -116,7 +122,10 @@ class SurvivorGame extends FlameGame {
       math.max(3, dashStartingCooldown - (_dashBootsLevel - 1));
   bool get isDashActive => _dashRemaining > 0;
   bool get isPlayerInvulnerable =>
-      _dashInvulnerabilityRemaining > 0 || _dashInvulnerableThisFrame;
+      _hitInvulnerabilityRemaining > 0 ||
+      _dashInvulnerabilityRemaining > 0 ||
+      _dashInvulnerableThisFrame;
+  double get hitStopRemaining => _hitStopRemaining;
   ActiveItem? get equippedActiveItem => _equippedActiveItem;
   bool get canActivateStopwatch =>
       _equippedActiveItem == ActiveItem.stopwatch &&
@@ -160,6 +169,19 @@ class SurvivorGame extends FlameGame {
     _score += points;
   }
 
+  bool tryDamagePlayer(int damage) {
+    if (damage <= 0) {
+      throw ArgumentError.value(damage, 'damage', 'Must be greater than zero.');
+    }
+    if (_gameOver || isPlayerInvulnerable) return false;
+
+    _lives = math.max(0, _lives - damage);
+    _hitStopRemaining = hitStopDuration;
+    _hitInvulnerabilityRemaining = hitInvulnerabilityDuration;
+    GameAudio.play(GameSound.hit, volume: 0.7);
+    return true;
+  }
+
   void damageBoss(int damage) {
     if (damage <= 0) {
       throw ArgumentError.value(damage, 'damage', 'Must be greater than zero.');
@@ -182,6 +204,7 @@ class SurvivorGame extends FlameGame {
       _dashRemaining = dashDuration;
       _dashInvulnerabilityRemaining = dashInvulnerabilityDuration;
       _dashCooldownRemaining = dashCooldownDuration;
+      GameAudio.play(GameSound.dash, volume: 0.65);
       return true;
     }
     return false;
@@ -191,8 +214,16 @@ class SurvivorGame extends FlameGame {
   void update(double dt) {
     super.update(dt);
     if (_gameOver || isChoosingUpgrade) return;
+    if (_hitStopRemaining > 0) {
+      _hitStopRemaining = math.max(0, _hitStopRemaining - dt);
+      return;
+    }
 
     final worldTimeScale = enemyTimeScale;
+    _hitInvulnerabilityRemaining = math.max(
+      0,
+      _hitInvulnerabilityRemaining - dt,
+    );
     _stopwatchRemaining = math.max(0, _stopwatchRemaining - dt);
     _stopwatchCooldownRemaining = math.max(0, _stopwatchCooldownRemaining - dt);
     _dashInvulnerableThisFrame = _dashInvulnerabilityRemaining > 0;
@@ -273,6 +304,7 @@ class SurvivorGame extends FlameGame {
 
   void _spawnBoss() {
     _bossSpawned = true;
+    GameAudio.play(GameSound.bossSpawn, volume: 0.8);
     final angle = _random.nextDouble() * math.pi * 2;
     const distance = 320.0;
     _enemies.add(
@@ -316,6 +348,7 @@ class SurvivorGame extends FlameGame {
         isCritical: isCritical,
       ),
     );
+    GameAudio.play(GameSound.shot, volume: 0.2);
   }
 
   void _updateBullets(double dt) {
@@ -341,9 +374,7 @@ class SurvivorGame extends FlameGame {
       projectile.position.add(projectile.velocity * (dt * timeScale));
       projectile.remainingLifetime -= dt * timeScale;
       if ((projectile.position - _playerPosition).length2 <= 20 * 20) {
-        if (!isPlayerInvulnerable) {
-          _lives -= projectile.damage;
-        }
+        tryDamagePlayer(projectile.damage);
         projectile.remainingLifetime = 0;
       }
     }
@@ -404,6 +435,7 @@ class SurvivorGame extends FlameGame {
           (pickup.position - _playerPosition).length2 <= 28 * 28) {
         _lives += 1;
         pickup.remainingLifetime = 0;
+        GameAudio.play(GameSound.lifePickup, volume: 0.7);
       }
     }
     _lifePickups.removeWhere((pickup) => pickup.remainingLifetime <= 0);
@@ -529,6 +561,7 @@ class SurvivorGame extends FlameGame {
                 damage: bossProjectileDamage,
               ),
             );
+            GameAudio.play(GameSound.bossProjectile, volume: 0.4);
           }
           enemy.projectileTimer = bossProjectileInterval;
         }
@@ -540,7 +573,7 @@ class SurvivorGame extends FlameGame {
         toPlayer.normalize();
         enemy.position.add(toPlayer * (enemy.speed * enemyDt));
       } else if (_contactTimer <= 0 && !isPlayerInvulnerable) {
-        _lives -= enemy.contactDamage;
+        tryDamagePlayer(enemy.contactDamage);
         _contactTimer = contactDamageCooldown;
       }
     }
@@ -556,6 +589,8 @@ class SurvivorGame extends FlameGame {
     _spawnTimer = 0;
     _shotTimer = 0;
     _contactTimer = 0;
+    _hitStopRemaining = 0;
+    _hitInvulnerabilityRemaining = 0;
     _elapsed = 0;
     _lives = startingLives;
     _maxLives = startingLives;

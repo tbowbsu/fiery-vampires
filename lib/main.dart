@@ -5,10 +5,13 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'game_audio.dart';
 import 'high_score_store.dart';
 import 'survivor_game.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await GameAudio.initialize();
   runApp(const VampireSurvivorsApp());
 }
 

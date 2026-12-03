@@ -5,6 +5,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fiery_vampires/survivor_game.dart';
 
 void main() {
+  test('taking a hit causes hit stop and brief invulnerability', () {
+    final game = SurvivorGame(random: math.Random(5));
+
+    expect(game.tryDamagePlayer(1), isTrue);
+    expect(game.lives, SurvivorGame.startingLives - 1);
+    expect(game.hitStopRemaining, SurvivorGame.hitStopDuration);
+    expect(game.isPlayerInvulnerable, isTrue);
+    expect(game.tryDamagePlayer(1), isFalse);
+    expect(game.lives, SurvivorGame.startingLives - 1);
+
+    game.update(SurvivorGame.hitStopDuration);
+    expect(game.elapsed, 0);
+
+    game.update(SurvivorGame.hitInvulnerabilityDuration);
+    expect(game.isPlayerInvulnerable, isFalse);
+  });
+
   test('stopwatch stacks from a slow to a complete enemy freeze', () {
     final game = SurvivorGame(random: math.Random(1));
 
