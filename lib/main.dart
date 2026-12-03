@@ -81,6 +81,10 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
       _pressedKeys.remove(event.logicalKey);
     }
 
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.keyE) {
+      _game.activateActiveItem();
+    }
+
     _syncMovement();
     return KeyEventResult.handled;
   }
@@ -145,14 +149,33 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                   children: [
                     _buildHeader(),
                     const Spacer(),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        _JoystickPad(onChanged: _onJoystickChanged),
-                        const Spacer(),
-                        const Spacer(),
-                        _buildSurvivalStats(),
-                      ],
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final compact = constraints.maxWidth < 640;
+                        final controls = Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            _JoystickPad(onChanged: _onJoystickChanged),
+                            const Spacer(),
+                            if (!compact) _buildActiveAbilitySlot(),
+                            if (!compact) const Spacer(),
+                            _buildSurvivalStats(),
+                          ],
+                        );
+                        if (!compact) return controls;
+
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: _buildActiveAbilitySlot(),
+                            ),
+                            const SizedBox(height: 10),
+                            controls,
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -279,6 +302,81 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
               color: Colors.white.withValues(alpha: 0.45),
               fontSize: 8,
               letterSpacing: 1.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveAbilitySlot() {
+    final equippedItem = _game.equippedActiveItem;
+    final title = switch (equippedItem) {
+      ActiveItem.stopwatch => 'STOPWATCH  ${_game.stopwatchLevel}/3',
+      ActiveItem.dashBoots => 'DASH BOOTS  ${_game.dashBootsLevel}',
+      null => 'ACTIVE ITEM',
+    };
+    final icon = switch (equippedItem) {
+      ActiveItem.stopwatch => Icons.hourglass_bottom,
+      ActiveItem.dashBoots => Icons.directions_run,
+      null => Icons.inventory_2_outlined,
+    };
+    final label = switch (equippedItem) {
+      ActiveItem.stopwatch when _game.isStopwatchActive =>
+        'ACTIVE ${_game.stopwatchRemaining.ceil()}s',
+      ActiveItem.dashBoots when _game.isDashActive =>
+        'ROLLING ${_game.dashRemaining.toStringAsFixed(1)}s',
+      ActiveItem.stopwatch when _game.stopwatchCooldownRemaining > 0 =>
+        'READY IN ${_game.stopwatchCooldownRemaining.ceil()}s',
+      ActiveItem.dashBoots when _game.dashCooldownRemaining > 0 =>
+        'READY IN ${_game.dashCooldownRemaining.ceil()}s',
+      null => 'FIND IN CHEST',
+      _ => 'ACTIVATE · E',
+    };
+
+    return Container(
+      width: 176,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xCC1A2420),
+        border: Border.all(color: const Color(0xFF786344)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: Color(0xFFE7B85C), size: 19),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFF3E7CE),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          FilledButton.tonal(
+            onPressed: _game.canActivateActiveItem
+                ? _game.activateActiveItem
+                : null,
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              visualDensity: VisualDensity.compact,
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              style: const TextStyle(fontSize: 10, letterSpacing: 0.4),
             ),
           ),
         ],

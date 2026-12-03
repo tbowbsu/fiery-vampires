@@ -7,6 +7,12 @@ and your best score is saved locally between sessions. Every 2,500 points,
 choose one of three chests for a powerful upgrade: critical chance, projectile
 damage, movement speed, or rotating contact-damage orbs. Upgrades can appear
 again and stack; critical chance over 100% adds additional critical damage.
+The shared active item slot is triggered with **E** or its HUD button; picking
+either active item in a chest equips it. The Stopwatch slows enemies to 50%
+speed, then 25%, then freezes them for eight seconds (30-second cooldown).
+Dash Boots dodge-roll through enemies with 0.3 seconds of invulnerability;
+each pickup adds 20% roll distance and reduces their cooldown by one second,
+down to three seconds.
 
 ## Run
 

@@ -3,7 +3,16 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
-enum UpgradeType { criticalChance, damage, moveSpeed, orbitingBlades }
+enum UpgradeType {
+  criticalChance,
+  damage,
+  moveSpeed,
+  orbitingBlades,
+  stopwatch,
+  dashBoots,
+}
+
+enum ActiveItem { stopwatch, dashBoots }
 
 class UpgradeOption {
   const UpgradeOption({
@@ -18,13 +27,20 @@ class UpgradeOption {
 }
 
 class SurvivorGame extends FlameGame {
-  SurvivorGame({this.onGameOver});
+  SurvivorGame({this.onGameOver, math.Random? random})
+    : _random = random ?? math.Random();
 
   static const int pointsPerKill = 100;
   static const int upgradeScoreInterval = 2500;
+  static const double stopwatchDuration = 8;
+  static const double stopwatchCooldown = 30;
+  static const double dashDuration = 0.3;
+  static const double dashInvulnerabilityDuration = 0.3;
+  static const double dashStartingDistance = 150;
+  static const double dashStartingCooldown = 8;
 
   final ValueChanged<int>? onGameOver;
-  final math.Random _random = math.Random();
+  final math.Random _random;
   final List<_Enemy> _enemies = [];
   final List<_Bullet> _bullets = [];
   List<UpgradeOption> _upgradeOptions = [];
@@ -38,11 +54,22 @@ class SurvivorGame extends FlameGame {
   double _health = 100;
   double _criticalChance = 0;
   double _moveSpeedMultiplier = 1;
+  double _stopwatchRemaining = 0;
+  double _stopwatchCooldownRemaining = 0;
+  double _dashRemaining = 0;
+  double _dashInvulnerabilityRemaining = 0;
+  double _dashCooldownRemaining = 0;
   int _kills = 0;
   int _score = 0;
   int _nextUpgradeScore = upgradeScoreInterval;
   int _damage = 1;
   int _orbitingBlades = 0;
+  int _stopwatchLevel = 0;
+  int _dashBootsLevel = 0;
+  Vector2 _lastMovement = Vector2(1, 0);
+  Vector2 _dashDirection = Vector2(1, 0);
+  ActiveItem? _equippedActiveItem;
+  bool _dashInvulnerableThisFrame = false;
   bool _gameOver = false;
 
   double get elapsed => _elapsed;
@@ -53,6 +80,45 @@ class SurvivorGame extends FlameGame {
   double get criticalChance => _criticalChance;
   double get moveSpeedMultiplier => _moveSpeedMultiplier;
   int get orbitingBlades => _orbitingBlades;
+  int get stopwatchLevel => _stopwatchLevel;
+  double get stopwatchRemaining => _stopwatchRemaining;
+  double get stopwatchCooldownRemaining => _stopwatchCooldownRemaining;
+  bool get isStopwatchActive => _stopwatchRemaining > 0;
+  int get dashBootsLevel => _dashBootsLevel;
+  double get dashRemaining => _dashRemaining;
+  double get dashCooldownRemaining => _dashCooldownRemaining;
+  double get dashRollDistance => _dashBootsLevel == 0
+      ? 0
+      : dashStartingDistance * math.pow(1.2, _dashBootsLevel - 1);
+  double get dashCooldownDuration =>
+      math.max(3, dashStartingCooldown - (_dashBootsLevel - 1));
+  bool get isDashActive => _dashRemaining > 0;
+  bool get isPlayerInvulnerable =>
+      _dashInvulnerabilityRemaining > 0 || _dashInvulnerableThisFrame;
+  ActiveItem? get equippedActiveItem => _equippedActiveItem;
+  bool get canActivateStopwatch =>
+      _equippedActiveItem == ActiveItem.stopwatch &&
+      _stopwatchLevel > 0 &&
+      !isStopwatchActive &&
+      _stopwatchCooldownRemaining <= 0 &&
+      !_gameOver &&
+      !isChoosingUpgrade;
+  bool get canActivateDashBoots =>
+      _equippedActiveItem == ActiveItem.dashBoots &&
+      _dashBootsLevel > 0 &&
+      !isDashActive &&
+      _dashCooldownRemaining <= 0 &&
+      !_gameOver &&
+      !isChoosingUpgrade;
+  bool get canActivateActiveItem =>
+      canActivateStopwatch || canActivateDashBoots;
+  double get enemyTimeScale {
+    if (!isStopwatchActive) return 1;
+    if (_stopwatchLevel == 1) return 0.5;
+    if (_stopwatchLevel == 2) return 0.25;
+    return 0;
+  }
+
   bool get isChoosingUpgrade => _upgradeOptions.isNotEmpty;
   List<UpgradeOption> get upgradeOptions =>
       List<UpgradeOption>.unmodifiable(_upgradeOptions);
@@ -60,6 +126,32 @@ class SurvivorGame extends FlameGame {
 
   void setMovement(Vector2 movement) {
     _movement = movement;
+    if (movement.length2 > 0) {
+      _lastMovement = Vector2(movement.x, movement.y)..normalize();
+    }
+  }
+
+  void awardPoints(int points) {
+    if (points < 0) {
+      throw ArgumentError.value(points, 'points', 'Must not be negative.');
+    }
+    _score += points;
+  }
+
+  bool activateActiveItem() {
+    if (canActivateStopwatch) {
+      _stopwatchRemaining = stopwatchDuration;
+      _stopwatchCooldownRemaining = stopwatchCooldown;
+      return true;
+    }
+    if (canActivateDashBoots) {
+      _dashDirection = Vector2(_lastMovement.x, _lastMovement.y);
+      _dashRemaining = dashDuration;
+      _dashInvulnerabilityRemaining = dashInvulnerabilityDuration;
+      _dashCooldownRemaining = dashCooldownDuration;
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -67,12 +159,33 @@ class SurvivorGame extends FlameGame {
     super.update(dt);
     if (_gameOver || isChoosingUpgrade) return;
 
+    final worldTimeScale = enemyTimeScale;
+    _stopwatchRemaining = math.max(0, _stopwatchRemaining - dt);
+    _stopwatchCooldownRemaining = math.max(0, _stopwatchCooldownRemaining - dt);
+    _dashInvulnerableThisFrame = _dashInvulnerabilityRemaining > 0;
+    _dashInvulnerabilityRemaining = math.max(
+      0,
+      _dashInvulnerabilityRemaining - dt,
+    );
+    final dashDt = math.min(dt, _dashRemaining);
+    _dashRemaining = math.max(0, _dashRemaining - dt);
+    _dashCooldownRemaining = math.max(0, _dashCooldownRemaining - dt);
     _elapsed += dt;
+    if (dashDt > 0) {
+      _playerPosition.add(
+        _dashDirection * (dashRollDistance / dashDuration * dashDt),
+      );
+    }
     if (_movement.length2 > 0) {
-      _playerPosition += _movement * (185 * _moveSpeedMultiplier * dt);
+      final walkingDt = dt - dashDt;
+      if (walkingDt > 0) {
+        _playerPosition.add(
+          _movement * (185 * _moveSpeedMultiplier * walkingDt),
+        );
+      }
     }
 
-    _spawnTimer -= dt;
+    _spawnTimer -= dt * worldTimeScale;
     if (_spawnTimer <= 0 && _enemies.length < 36) {
       _spawnEnemy();
       _spawnTimer = math.max(0.55, 1.65 - _elapsed / 90);
@@ -92,7 +205,7 @@ class SurvivorGame extends FlameGame {
       return;
     }
 
-    _updateEnemies(dt);
+    _updateEnemies(dt, worldTimeScale);
 
     if (_health <= 0) {
       _health = 0;
@@ -189,12 +302,12 @@ class SurvivorGame extends FlameGame {
   void _awardDefeatedEnemies() {
     final defeated = _enemies.where((enemy) => enemy.health <= 0).toList();
     _kills += defeated.length;
-    _score += defeated.length * pointsPerKill;
+    awardPoints(defeated.length * pointsPerKill);
     _enemies.removeWhere((enemy) => enemy.health <= 0);
   }
 
   List<UpgradeOption> _createUpgradeOptions() {
-    final options = [
+    final options = <UpgradeOption>[
       UpgradeOption(
         type: UpgradeType.criticalChance,
         title: 'DEADLY PRECISION',
@@ -221,7 +334,44 @@ class SurvivorGame extends FlameGame {
             ? 'Summon a rotating orb that damages enemies on contact.'
             : 'Add a rotating orb ($_orbitingBlades → ${_orbitingBlades + 1}).',
       ),
-    ]..shuffle(_random);
+    ];
+    if (_stopwatchLevel < 3) {
+      options.add(
+        UpgradeOption(
+          type: UpgradeType.stopwatch,
+          title: 'STOPWATCH',
+          description: switch (_stopwatchLevel) {
+            0 =>
+              'Unlock and equip Stopwatch: slow enemies to 50% speed for 8s.',
+            1 => 'Equip Stopwatch: upgrade to 25% enemy speed for 8s.',
+            _ => 'Equip Stopwatch: upgrade to stop enemies for 8s.',
+          },
+        ),
+      );
+    }
+    final currentDashDistance = _dashBootsLevel == 0
+        ? dashStartingDistance
+        : dashRollDistance;
+    final currentDashCooldown = _dashBootsLevel == 0
+        ? dashStartingCooldown
+        : dashCooldownDuration;
+    options.add(
+      UpgradeOption(
+        type: UpgradeType.dashBoots,
+        title: _dashBootsLevel == 0 ? 'DASH BOOTS' : 'DASH BOOTS · UPGRADE',
+        description: _dashBootsLevel == 0
+            ? 'Unlock and equip Dash Boots: roll '
+                  '${dashStartingDistance.round()} units with '
+                  '${dashInvulnerabilityDuration}s invulnerability. '
+                  '${dashStartingCooldown}s cooldown.'
+            : 'Equip Dash Boots: roll distance '
+                  '${currentDashDistance.round()} → '
+                  '${(currentDashDistance * 1.2).round()} (+20%); cooldown '
+                  '${currentDashCooldown.round()} → '
+                  '${math.max(3, currentDashCooldown - 1).round()}s.',
+      ),
+    );
+    options.shuffle(_random);
     return options.take(3).toList(growable: false);
   }
 
@@ -239,19 +389,28 @@ class SurvivorGame extends FlameGame {
         _moveSpeedMultiplier += 0.1;
       case UpgradeType.orbitingBlades:
         _orbitingBlades += 1;
+      case UpgradeType.stopwatch:
+        _stopwatchLevel += 1;
+        _equippedActiveItem = ActiveItem.stopwatch;
+      case UpgradeType.dashBoots:
+        _dashBootsLevel += 1;
+        _equippedActiveItem = ActiveItem.dashBoots;
     }
     _upgradeOptions = [];
   }
 
-  void _updateEnemies(double dt) {
-    _contactTimer = math.max(0, _contactTimer - dt);
+  void _updateEnemies(double dt, double timeScale) {
+    final enemyDt = dt * timeScale;
+    _contactTimer = math.max(0, _contactTimer - enemyDt);
+    if (enemyDt == 0) return;
+
     for (final enemy in _enemies) {
       final toPlayer = _playerPosition - enemy.position;
       final distance = toPlayer.length;
       if (distance > 23) {
         toPlayer.normalize();
-        enemy.position.add(toPlayer * (enemy.speed * dt));
-      } else if (_contactTimer <= 0) {
+        enemy.position.add(toPlayer * (enemy.speed * enemyDt));
+      } else if (_contactTimer <= 0 && !isPlayerInvulnerable) {
         _health -= 8;
         _contactTimer = 0.62;
       }
@@ -270,11 +429,22 @@ class SurvivorGame extends FlameGame {
     _health = 100;
     _criticalChance = 0;
     _moveSpeedMultiplier = 1;
+    _stopwatchRemaining = 0;
+    _stopwatchCooldownRemaining = 0;
+    _dashRemaining = 0;
+    _dashInvulnerabilityRemaining = 0;
+    _dashCooldownRemaining = 0;
     _kills = 0;
     _score = 0;
     _nextUpgradeScore = upgradeScoreInterval;
     _damage = 1;
     _orbitingBlades = 0;
+    _stopwatchLevel = 0;
+    _dashBootsLevel = 0;
+    _lastMovement = Vector2(1, 0);
+    _dashDirection = Vector2(1, 0);
+    _equippedActiveItem = null;
+    _dashInvulnerableThisFrame = false;
     _orbitAngle = 0;
     _upgradeOptions = [];
     _gameOver = false;

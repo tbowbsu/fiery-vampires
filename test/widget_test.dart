@@ -17,6 +17,7 @@ void main() {
     expect(find.text('NIGHTFALL'), findsOneWidget);
     expect(find.text('THE HOLLOW WOODS'), findsOneWidget);
     expect(find.text('WASD / ARROWS TO MOVE'), findsOneWidget);
+    expect(find.text('FIND IN CHEST'), findsOneWidget);
   });
 
   testWidgets('shows the ad slot and restart action on the death overlay', (
