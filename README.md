@@ -10,14 +10,16 @@ Each enemy kill awards 100 points, and you start with three lives; enemy
 contact costs one life. Swift stalkers spawn closer to the player than hulking
 brutes; the Hollow Warden arrives later as the boss. A defeated foe has a 1%
 chance to drop a life when you are below your maximum. Hits briefly stop the
-action and grant 0.5 seconds of
-invulnerability. Enemy health rises as the run goes on. Your best score is
+action, grant 0.5 seconds of invulnerability, and boost your movement speed by
+50% for 0.5 seconds. Enemy health rises as the run goes on, with bars above
+foes showing their remaining health. Your best score is
 saved locally between sessions. Score-earned chests start at 2,500 points, and
 the next score requirement grows by 250 after each selection. Choose one of
 three chests for an upgrade: critical chance
-(capped at 75%), critical damage (uncapped), bolt damage, firing speed, bolt
-speed, bullet size (up to 500%), movement speed, life-pickup reach, orbiting
-contact-damage orbs, the Sonic Boom fan (three sonic waves on unlock, then one
+(capped at 75%), critical damage (uncapped), bolt damage and speed (30% per
+pickup), firing speed, bullet size (up to 500%), movement speed, orbiting
+orbs that deal half your bolt damage per hit and scale with bolt-damage upgrades,
+the Sonic Boom fan (three sonic waves on unlock, then one
 additional wave per upgrade), or +1 maximum life (which also restores one life).
 Upgrades can appear again and stack. Critical hits flash with a bright impact
 burst.

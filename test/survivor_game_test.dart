@@ -178,7 +178,7 @@ void main() {
     final game = SurvivorGame(random: math.Random(9));
     final initialShotInterval = game.shotInterval;
     final initialProjectileSpeed = game.projectileSpeedMultiplier;
-    final initialPickupRange = game.lifePickupRange;
+    final initialDamageMultiplier = game.damageMultiplier;
 
     _chooseUpgradeUntil(game, UpgradeType.attackSpeed, 2, (game) {
       return game.attackSpeedLevel;
@@ -190,10 +190,26 @@ void main() {
     });
     expect(game.projectileSpeedMultiplier, greaterThan(initialProjectileSpeed));
 
-    _chooseUpgradeUntil(game, UpgradeType.pickupRange, 2, (game) {
-      return game.pickupRangeLevel;
+    _chooseUpgradeUntil(game, UpgradeType.damage, 130, (game) {
+      return (game.damageMultiplier * 100).round();
     });
-    expect(game.lifePickupRange, greaterThan(initialPickupRange));
+    expect(
+      game.damageMultiplier,
+      closeTo(initialDamageMultiplier * 1.3, 0.001),
+    );
+  });
+
+  test('orbit damage scales with bolt-damage upgrades', () {
+    final game = SurvivorGame(random: math.Random(19));
+    final initialOrbDamage = game.orbitingBladeDamage;
+
+    expect(initialOrbDamage, 0.5);
+    _chooseUpgradeUntil(game, UpgradeType.damage, 130, (game) {
+      return (game.damageMultiplier * 100).round();
+    });
+
+    expect(game.damageMultiplier, closeTo(1.3, 0.001));
+    expect(game.orbitingBladeDamage, closeTo(0.65, 0.001));
   });
 
   test('score chest requirements rise by a small amount after each choice', () {
@@ -330,6 +346,52 @@ void main() {
     game.update(SurvivorGame.hitInvulnerabilityDuration);
     expect(game.isPlayerInvulnerable, isFalse);
     expect(game.damageFlashRemaining, 0);
+  });
+
+  test('taking damage boosts movement by 50% for half a second', () {
+    final game = SurvivorGame(random: math.Random(18));
+    game.setMovement(SurvivorGame.worldMovementFromScreen(Vector2(1, 0)));
+    expect(game.tryDamagePlayer(1), isTrue);
+    game.update(SurvivorGame.hitStopDuration);
+
+    var previousPosition = game.playerPosition;
+    game.update(0.2);
+    var position = game.playerPosition;
+    var screenDistance = Vector2(
+      (position.x - previousPosition.x - (position.y - previousPosition.y)) *
+          0.72,
+      (position.x - previousPosition.x + position.y - previousPosition.y) *
+          0.36,
+    ).length;
+    expect(
+      screenDistance,
+      closeTo(
+        SurvivorGame.initialPlayerSpeed *
+            0.2 *
+            SurvivorGame.damageSpeedBoostMultiplier,
+        0.001,
+      ),
+    );
+    expect(game.damageSpeedBoostRemaining, closeTo(0.3, 0.001));
+
+    previousPosition = position;
+    game.update(0.4);
+    position = game.playerPosition;
+    screenDistance = Vector2(
+      (position.x - previousPosition.x - (position.y - previousPosition.y)) *
+          0.72,
+      (position.x - previousPosition.x + position.y - previousPosition.y) *
+          0.36,
+    ).length;
+    expect(
+      screenDistance,
+      closeTo(
+        SurvivorGame.initialPlayerSpeed *
+            (0.3 * SurvivorGame.damageSpeedBoostMultiplier + 0.1),
+        0.001,
+      ),
+    );
+    expect(game.damageSpeedBoostRemaining, 0);
   });
 
   test(
@@ -470,6 +532,8 @@ void main() {
         0.001,
       ),
     );
+    game.damageBoss(10);
+    expect(game.bossHealthFraction, closeTo(0.8, 0.001));
 
     game.update(SurvivorGame.bossProjectileInterval);
     expect(game.bossProjectileCount, greaterThan(0));
@@ -489,6 +553,7 @@ void main() {
     expect(game.bossCount, 2);
     expect(game.enemyHealthMultiplier, closeTo(1.75, 0.001));
   });
+
 }
 
 void _chooseUpgradeUntil(
