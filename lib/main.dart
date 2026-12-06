@@ -39,7 +39,7 @@ class SurvivalScreen extends StatefulWidget {
 class _SurvivalScreenState extends State<SurvivalScreen> {
   final HighScoreStore _highScoreStore = HighScoreStore();
   final Set<LogicalKeyboardKey> _pressedKeys = {};
-  final FocusNode _focusNode = FocusNode();
+  final FocusNode _focusNode = FocusNode(debugLabel: 'survival-screen');
   Timer? _hudTimer;
   Vector2 _touchDirection = Vector2.zero();
   int _highScore = 0;
@@ -102,7 +102,11 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
 
     final length = math.sqrt(x * x + y * y);
     _game.setMovement(
-      length > 0 ? Vector2(x / length, y / length) : Vector2.zero(),
+      length > 0
+          ? SurvivorGame.worldMovementFromScreen(
+              Vector2(x / length, y / length),
+            )
+          : Vector2.zero(),
     );
   }
 
@@ -140,7 +144,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            GameWidget<SurvivorGame>(game: _game),
+            GameWidget<SurvivorGame>(game: _game, autofocus: false),
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -603,7 +607,7 @@ class UpgradeSelectionOverlay extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Choose one powerful upgrade',
+                    'The woods offer a gift. Choose wisely.',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.65),
                     ),

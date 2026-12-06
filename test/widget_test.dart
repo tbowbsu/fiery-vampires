@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +20,17 @@ void main() {
     expect(find.text('WASD / ARROWS TO MOVE'), findsOneWidget);
     expect(find.text('FIND IN CHEST'), findsOneWidget);
     expect(find.byIcon(Icons.favorite), findsNWidgets(3));
+  });
+
+  testWidgets('keeps keyboard focus on the survival screen for movement', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const VampireSurvivorsApp());
+    await tester.pump();
+
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'survival-screen');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
   });
 
   testWidgets('shows the ad slot and restart action on the death overlay', (

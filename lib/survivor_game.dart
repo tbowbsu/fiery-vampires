@@ -9,6 +9,9 @@ enum UpgradeType {
   criticalChance,
   damage,
   moveSpeed,
+  attackSpeed,
+  projectileSpeed,
+  pickupRange,
   orbitingBlades,
   stopwatch,
   dashBoots,
@@ -36,15 +39,36 @@ class SurvivorGame extends FlameGame {
   static const int pointsPerKill = 100;
   static const int upgradeScoreInterval = 2500;
   static const int startingLives = 3;
-  static const double lifeDropChance = 0.05;
+  static const double lifeDropChance = 0.01;
   static const double contactDamageCooldown = 1;
-  static const double hitStopDuration = 0.08;
+  static const double hitStopDuration = 0.12;
   static const double hitInvulnerabilityDuration = 0.5;
-  static const double bossSpawnTime = 120;
+  static const double damageFlashDuration = 0.22;
+  static const double bossSpawnTime = 60;
   static const int bossStartingHealth = 40;
+  static const int enemyStartingHealth = 2;
+  static const int bruteStartingHealth = 10;
+  static const double bruteSpawnChance = 0.18;
   static const double bossProjectileInterval = 2;
   static const double bossProjectileSpeed = 95;
   static const int bossProjectileDamage = 1;
+  static const double arenaHalfExtent = 1080;
+  static const double initialEnemySpawnInterval = 1.65;
+  static const double minimumEnemySpawnInterval = 0.3;
+  static const double initialFireInterval = 0.75;
+  static const double minimumFireInterval = 0.25;
+  static const double initialProjectileSpeed = 480;
+  static const double initialLifePickupRange = 28;
+  static const double initialPlayerSpeed = 64;
+  static const double enemyBaseSpeed = 52;
+  static const double enemySpeedVariation = 8;
+  static const double bruteBaseSpeed = 36;
+  static const double bruteSpeedVariation = 8;
+  static const double bossSpeed = 25;
+  static const double _isometricXScale = 0.72;
+  static const double _isometricYScale = 0.36;
+  static const double orbitRadius = 82;
+  static const double orbitOrbRadius = 15;
   static const double stopwatchDuration = 8;
   static const double stopwatchCooldown = 30;
   static const double dashDuration = 0.3;
@@ -55,7 +79,7 @@ class SurvivorGame extends FlameGame {
   final ValueChanged<int>? onGameOver;
   final math.Random _random;
   final List<_Enemy> _enemies = [];
-  final List<_Bullet> _bullets = [];
+  final List<GameBullet> _bullets = [];
   final List<_EnemyProjectile> _enemyProjectiles = [];
   final List<_LifePickup> _lifePickups = [];
   List<UpgradeOption> _upgradeOptions = [];
@@ -66,10 +90,14 @@ class SurvivorGame extends FlameGame {
   double _shotTimer = 0;
   double _contactTimer = 0;
   double _hitStopRemaining = 0;
+  double _damageFlashRemaining = 0;
   double _hitInvulnerabilityRemaining = 0;
   double _elapsed = 0;
   double _criticalChance = 0;
   double _moveSpeedMultiplier = 1;
+  double _shotInterval = initialFireInterval;
+  double _projectileSpeedMultiplier = 1;
+  double _lifePickupRangeMultiplier = 1;
   double _stopwatchRemaining = 0;
   double _stopwatchCooldownRemaining = 0;
   double _dashRemaining = 0;
@@ -84,6 +112,9 @@ class SurvivorGame extends FlameGame {
   int _orbitingBlades = 0;
   int _stopwatchLevel = 0;
   int _dashBootsLevel = 0;
+  int _attackSpeedLevel = 0;
+  int _projectileSpeedLevel = 0;
+  int _pickupRangeLevel = 0;
   bool _bossSpawned = false;
   bool _bossDefeated = false;
   Vector2 _lastMovement = Vector2(1, 0);
@@ -93,8 +124,15 @@ class SurvivorGame extends FlameGame {
   bool _gameOver = false;
 
   double get elapsed => _elapsed;
+  double get enemySpawnInterval => math.max(
+    minimumEnemySpawnInterval,
+    initialEnemySpawnInterval / (1 + _elapsed / 60),
+  );
   int get lives => _lives;
   int get maxLives => _maxLives;
+  Vector2 get playerPosition => Vector2(_playerPosition.x, _playerPosition.y);
+  int get bruteCount => _enemies.where((enemy) => enemy.isBrute).length;
+  int get lifePickupCount => _lifePickups.length;
   bool get isBossAlive => _bossSpawned && !_bossDefeated;
   int get bossProjectileCount => _enemyProjectiles.length;
   double get bossHealthFraction {
@@ -107,6 +145,13 @@ class SurvivorGame extends FlameGame {
   int get damage => _damage;
   double get criticalChance => _criticalChance;
   double get moveSpeedMultiplier => _moveSpeedMultiplier;
+  double get shotInterval => _shotInterval;
+  int get attackSpeedLevel => _attackSpeedLevel;
+  double get projectileSpeedMultiplier => _projectileSpeedMultiplier;
+  int get projectileSpeedLevel => _projectileSpeedLevel;
+  double get lifePickupRange =>
+      initialLifePickupRange * _lifePickupRangeMultiplier;
+  int get pickupRangeLevel => _pickupRangeLevel;
   int get orbitingBlades => _orbitingBlades;
   int get stopwatchLevel => _stopwatchLevel;
   double get stopwatchRemaining => _stopwatchRemaining;
@@ -126,6 +171,7 @@ class SurvivorGame extends FlameGame {
       _dashInvulnerabilityRemaining > 0 ||
       _dashInvulnerableThisFrame;
   double get hitStopRemaining => _hitStopRemaining;
+  double get damageFlashRemaining => _damageFlashRemaining;
   ActiveItem? get equippedActiveItem => _equippedActiveItem;
   bool get canActivateStopwatch =>
       _equippedActiveItem == ActiveItem.stopwatch &&
@@ -162,6 +208,17 @@ class SurvivorGame extends FlameGame {
     }
   }
 
+  static Vector2 worldMovementFromScreen(Vector2 direction) {
+    return worldOffsetFromScreen(direction);
+  }
+
+  static Vector2 worldOffsetFromScreen(Vector2 offset) {
+    return Vector2(
+      (offset.x / _isometricXScale + offset.y / _isometricYScale) / 2,
+      (offset.y / _isometricYScale - offset.x / _isometricXScale) / 2,
+    );
+  }
+
   void awardPoints(int points) {
     if (points < 0) {
       throw ArgumentError.value(points, 'points', 'Must not be negative.');
@@ -177,6 +234,7 @@ class SurvivorGame extends FlameGame {
 
     _lives = math.max(0, _lives - damage);
     _hitStopRemaining = hitStopDuration;
+    _damageFlashRemaining = damageFlashDuration;
     _hitInvulnerabilityRemaining = hitInvulnerabilityDuration;
     GameAudio.play(GameSound.hit, volume: 0.7);
     return true;
@@ -213,6 +271,7 @@ class SurvivorGame extends FlameGame {
   @override
   void update(double dt) {
     super.update(dt);
+    _damageFlashRemaining = math.max(0, _damageFlashRemaining - dt);
     if (_gameOver || isChoosingUpgrade) return;
     if (_hitStopRemaining > 0) {
       _hitStopRemaining = math.max(0, _hitStopRemaining - dt);
@@ -244,10 +303,11 @@ class SurvivorGame extends FlameGame {
       final walkingDt = dt - dashDt;
       if (walkingDt > 0) {
         _playerPosition.add(
-          _movement * (185 * _moveSpeedMultiplier * walkingDt),
+          _movement * (initialPlayerSpeed * _moveSpeedMultiplier * walkingDt),
         );
       }
     }
+    _playerPosition = _clampToArena(_playerPosition);
     _updateLifePickups(dt);
 
     if (!_bossSpawned && _elapsed >= bossSpawnTime) {
@@ -255,15 +315,15 @@ class SurvivorGame extends FlameGame {
     }
 
     _spawnTimer -= dt * worldTimeScale;
-    if (_spawnTimer <= 0 && _enemies.length < 36) {
+    if (_spawnTimer <= 0 && _enemies.length < 48) {
       _spawnEnemy();
-      _spawnTimer = math.max(0.55, 1.65 - _elapsed / 90);
+      _spawnTimer = enemySpawnInterval;
     }
 
     _shotTimer -= dt;
     if (_shotTimer <= 0) {
       _fireAtNearestEnemy();
-      _shotTimer = 0.48;
+      _shotTimer = _shotInterval;
     }
 
     _updateBullets(dt);
@@ -291,13 +351,19 @@ class SurvivorGame extends FlameGame {
   void _spawnEnemy() {
     final angle = _random.nextDouble() * math.pi * 2;
     final distance = 520 + _random.nextDouble() * 260;
+    final isBrute = _random.nextDouble() < bruteSpawnChance;
+    final position =
+        _playerPosition +
+        Vector2(math.cos(angle) * distance, math.sin(angle) * distance);
     _enemies.add(
       _Enemy(
-        position:
-            _playerPosition +
-            Vector2(math.cos(angle) * distance, math.sin(angle) * distance),
-        speed: 30 + _random.nextDouble() * 11,
-        health: 2,
+        position: _clampToArena(position, margin: 24),
+        speed: isBrute
+            ? bruteBaseSpeed + _random.nextDouble() * bruteSpeedVariation
+            : enemyBaseSpeed + _random.nextDouble() * enemySpeedVariation,
+        health: isBrute ? bruteStartingHealth : enemyStartingHealth,
+        isBrute: isBrute,
+        contactDamage: isBrute ? 2 : 1,
       ),
     );
   }
@@ -307,12 +373,13 @@ class SurvivorGame extends FlameGame {
     GameAudio.play(GameSound.bossSpawn, volume: 0.8);
     final angle = _random.nextDouble() * math.pi * 2;
     const distance = 320.0;
+    final position =
+        _playerPosition +
+        Vector2(math.cos(angle) * distance, math.sin(angle) * distance);
     _enemies.add(
       _Enemy(
-        position:
-            _playerPosition +
-            Vector2(math.cos(angle) * distance, math.sin(angle) * distance),
-        speed: 15,
+        position: _clampToArena(position, margin: 32),
+        speed: bossSpeed,
         health: bossStartingHealth,
         isBoss: true,
         contactDamage: 2,
@@ -341,11 +408,13 @@ class SurvivorGame extends FlameGame {
     final criticalCount = guaranteedCriticals + extraCritical;
     final isCritical = criticalCount > 0;
     _bullets.add(
-      _Bullet(
+      GameBullet(
         position: _playerPosition + direction * 18,
-        velocity: direction * 480,
+        velocity:
+            direction * initialProjectileSpeed * _projectileSpeedMultiplier,
         damage: _damage * (criticalCount + 1),
         isCritical: isCritical,
+        piercing: true,
       ),
     );
     GameAudio.play(GameSound.shot, volume: 0.2);
@@ -357,9 +426,8 @@ class SurvivorGame extends FlameGame {
       bullet.life -= dt;
       for (final enemy in _enemies) {
         if ((enemy.position - bullet.position).length2 < 21 * 21) {
-          bullet.life = 0;
+          if (!bullet.registerHit(enemy)) continue;
           enemy.health -= bullet.damage;
-          break;
         }
       }
     }
@@ -393,10 +461,12 @@ class SurvivorGame extends FlameGame {
 
       for (var index = 0; index < _orbitingBlades; index++) {
         final angle = _orbitAngle + math.pi * 2 * index / _orbitingBlades;
-        final bladePosition =
-            _playerPosition +
-            Vector2(math.cos(angle) * 48, math.sin(angle) * 48);
-        if ((enemy.position - bladePosition).length2 <= 16 * 16) {
+        final bladeOffset = worldOffsetFromScreen(
+          Vector2(math.cos(angle) * orbitRadius, math.sin(angle) * orbitRadius),
+        );
+        final bladePosition = _playerPosition + bladeOffset;
+        const hitRadius = orbitOrbRadius + 4;
+        if ((enemy.position - bladePosition).length2 <= hitRadius * hitRadius) {
           enemy.health -= 1;
           enemy.orbitHitCooldown = 0.65;
           break;
@@ -419,7 +489,7 @@ class SurvivorGame extends FlameGame {
           _nextUpgradeScore += upgradeScoreInterval;
         }
       }
-      if (_random.nextDouble() < lifeDropChance) {
+      if (_lives < _maxLives && _random.nextDouble() < lifeDropChance) {
         _lifePickups.add(
           _LifePickup(position: Vector2(enemy.position.x, enemy.position.y)),
         );
@@ -432,7 +502,8 @@ class SurvivorGame extends FlameGame {
     for (final pickup in _lifePickups) {
       pickup.remainingLifetime -= dt;
       if (_lives < _maxLives &&
-          (pickup.position - _playerPosition).length2 <= 28 * 28) {
+          (pickup.position - _playerPosition).length2 <=
+              lifePickupRange * lifePickupRange) {
         _lives += 1;
         pickup.remainingLifetime = 0;
         GameAudio.play(GameSound.lifePickup, volume: 0.7);
@@ -442,39 +513,81 @@ class SurvivorGame extends FlameGame {
   }
 
   List<UpgradeOption> _createUpgradeOptions() {
+    final currentProjectileSpeed =
+        initialProjectileSpeed * _projectileSpeedMultiplier;
+    final currentPickupRange = lifePickupRange;
     final options = <UpgradeOption>[
       UpgradeOption(
         type: UpgradeType.criticalChance,
         title: 'DEADLY PRECISION',
         description:
-            '+10% crit chance (currently ${(_criticalChance * 100).round()}%). '
-            'Chance above 100% adds more crit damage.',
+            'Your chance to land a crushing blow rises from '
+            '${(_criticalChance * 100).round()}% to '
+            '${((_criticalChance + 0.1) * 100).round()}%. Beyond certainty, '
+            'critical blows grow even deadlier.',
       ),
       UpgradeOption(
         type: UpgradeType.damage,
         title: 'BLOOD FOR POWER',
-        description: '+1 projectile damage ($_damage → ${_damage + 1}).',
+        description:
+            'Feed the bloodfire: each bolt strikes harder, dealing '
+            '${_damage + 1} instead of $_damage.',
       ),
       UpgradeOption(
         type: UpgradeType.moveSpeed,
         title: 'NIGHT WIND',
         description:
-            '+10% movement speed (currently '
-            '+${((_moveSpeedMultiplier - 1) * 100).round()}%).',
+            'Let the night carry you faster: movement speed rises from '
+            '+${((_moveSpeedMultiplier - 1) * 100).round()}% to '
+            '+${((_moveSpeedMultiplier + 0.1 - 1) * 100).round()}%.',
+      ),
+      UpgradeOption(
+        type: UpgradeType.projectileSpeed,
+        title: 'WIND-BORN BOLTS',
+        description:
+            'Whisper a wind-charm to your bolts: they fly 15% faster, from '
+            '${currentProjectileSpeed.round()} to '
+            '${(currentProjectileSpeed * 1.15).round()} units per second.',
+      ),
+      UpgradeOption(
+        type: UpgradeType.pickupRange,
+        title: 'GRASPING SHADOW',
+        description:
+            'Life drops are drawn to you from farther away '
+            '(${currentPickupRange.round()} to '
+            '${(currentPickupRange * 1.2).round()} units).',
       ),
       UpgradeOption(
         type: UpgradeType.orbitingBlades,
         title: _orbitingBlades == 0 ? 'VESPER ORBIT' : 'WIDER ORBIT',
         description: _orbitingBlades == 0
-            ? 'Summon a rotating orb that damages enemies on contact.'
-            : 'Add a rotating orb ($_orbitingBlades → ${_orbitingBlades + 1}).',
+            ? 'A witchlight circles you, scorching any foe it touches.'
+            : 'Another witchlight joins your orbit '
+                  '($_orbitingBlades to ${_orbitingBlades + 1}).',
       ),
       UpgradeOption(
         type: UpgradeType.maxLives,
         title: 'EXTRA LIFE',
-        description: '+1 max life and gain one life ($_lives/$_maxLives).',
+        description:
+            'The woods surrender another heartbeat: +1 heart, restored now '
+            '($_lives/$_maxLives to ${_lives + 1}/${_maxLives + 1}).',
       ),
     ];
+    if (_shotInterval > minimumFireInterval) {
+      final nextShotInterval = math
+          .max(minimumFireInterval, _shotInterval / 1.1)
+          .toDouble();
+      options.add(
+        UpgradeOption(
+          type: UpgradeType.attackSpeed,
+          title: 'QUICKENED BLOOD',
+          description:
+              'The blood quickens your aim: another bolt leaves every '
+              '${nextShotInterval.toStringAsFixed(2)} seconds instead of '
+              '${_shotInterval.toStringAsFixed(2)}.',
+        ),
+      );
+    }
     if (_stopwatchLevel < 3) {
       options.add(
         UpgradeOption(
@@ -482,9 +595,12 @@ class SurvivorGame extends FlameGame {
           title: 'STOPWATCH',
           description: switch (_stopwatchLevel) {
             0 =>
-              'Unlock and equip Stopwatch: slow enemies to 50% speed for 8s.',
-            1 => 'Equip Stopwatch: upgrade to 25% enemy speed for 8s.',
-            _ => 'Equip Stopwatch: upgrade to stop enemies for 8s.',
+              'Steal eight seconds from the hourglass: foes crawl at half '
+                  'speed. Activate with E; returns after 30 seconds.',
+            1 =>
+              'Turn the hourglass again: foes crawl at a quarter speed for '
+                  '8 seconds.',
+            _ => 'Make the hourglass stand still: freeze foes for 8 seconds.',
           },
         ),
       );
@@ -500,15 +616,14 @@ class SurvivorGame extends FlameGame {
         type: UpgradeType.dashBoots,
         title: _dashBootsLevel == 0 ? 'DASH BOOTS' : 'DASH BOOTS · UPGRADE',
         description: _dashBootsLevel == 0
-            ? 'Unlock and equip Dash Boots: roll '
-                  '${dashStartingDistance.round()} units with '
-                  '${dashInvulnerabilityDuration}s invulnerability. '
-                  '${dashStartingCooldown}s cooldown.'
-            : 'Equip Dash Boots: roll distance '
-                  '${currentDashDistance.round()} → '
-                  '${(currentDashDistance * 1.2).round()} (+20%); cooldown '
-                  '${currentDashCooldown.round()} → '
-                  '${math.max(3, currentDashCooldown - 1).round()}s.',
+            ? 'Slip past the reaper: roll ${dashStartingDistance.round()} '
+                  'units, untouched for ${dashInvulnerabilityDuration}s. '
+                  'Activate with E; returns after ${dashStartingCooldown}s.'
+            : 'Roll 20% farther—from ${currentDashDistance.round()} to '
+                  '${(currentDashDistance * 1.2).round()} units—and the boots '
+                  'are ready again in '
+                  '${math.max(3, currentDashCooldown - 1).round()} seconds '
+                  'instead of ${currentDashCooldown.round()}.',
       ),
     );
     options.shuffle(_random);
@@ -527,6 +642,17 @@ class SurvivorGame extends FlameGame {
         _damage += 1;
       case UpgradeType.moveSpeed:
         _moveSpeedMultiplier += 0.1;
+      case UpgradeType.attackSpeed:
+        _attackSpeedLevel += 1;
+        _shotInterval = math
+            .max(minimumFireInterval, _shotInterval / 1.1)
+            .toDouble();
+      case UpgradeType.projectileSpeed:
+        _projectileSpeedLevel += 1;
+        _projectileSpeedMultiplier *= 1.15;
+      case UpgradeType.pickupRange:
+        _pickupRangeLevel += 1;
+        _lifePickupRangeMultiplier *= 1.2;
       case UpgradeType.orbitingBlades:
         _orbitingBlades += 1;
       case UpgradeType.stopwatch:
@@ -569,14 +695,38 @@ class SurvivorGame extends FlameGame {
 
       final toPlayer = _playerPosition - enemy.position;
       final distance = toPlayer.length;
-      if (distance > (enemy.isBoss ? 40 : 23)) {
-        toPlayer.normalize();
-        enemy.position.add(toPlayer * (enemy.speed * enemyDt));
+      if (distance >
+          (enemy.isBoss
+              ? 40
+              : enemy.isBrute
+              ? 30
+              : 23)) {
+        final screenDirection = Vector2(
+          (toPlayer.x - toPlayer.y) * _isometricXScale,
+          (toPlayer.x + toPlayer.y) * _isometricYScale,
+        )..normalize();
+        final worldDirection = worldMovementFromScreen(screenDirection);
+        enemy.position.add(worldDirection * (enemy.speed * enemyDt));
+        final boundedPosition = _clampToArena(
+          enemy.position,
+          margin: enemy.isBoss || enemy.isBrute ? 32 : 24,
+        );
+        enemy.position
+          ..x = boundedPosition.x
+          ..y = boundedPosition.y;
       } else if (_contactTimer <= 0 && !isPlayerInvulnerable) {
         tryDamagePlayer(enemy.contactDamage);
         _contactTimer = contactDamageCooldown;
       }
     }
+  }
+
+  Vector2 _clampToArena(Vector2 position, {double margin = 0}) {
+    final extent = arenaHalfExtent - margin;
+    return Vector2(
+      position.x.clamp(-extent, extent).toDouble(),
+      position.y.clamp(-extent, extent).toDouble(),
+    );
   }
 
   void restart() {
@@ -590,12 +740,16 @@ class SurvivorGame extends FlameGame {
     _shotTimer = 0;
     _contactTimer = 0;
     _hitStopRemaining = 0;
+    _damageFlashRemaining = 0;
     _hitInvulnerabilityRemaining = 0;
     _elapsed = 0;
     _lives = startingLives;
     _maxLives = startingLives;
     _criticalChance = 0;
     _moveSpeedMultiplier = 1;
+    _shotInterval = initialFireInterval;
+    _projectileSpeedMultiplier = 1;
+    _lifePickupRangeMultiplier = 1;
     _stopwatchRemaining = 0;
     _stopwatchCooldownRemaining = 0;
     _dashRemaining = 0;
@@ -608,6 +762,9 @@ class SurvivorGame extends FlameGame {
     _orbitingBlades = 0;
     _stopwatchLevel = 0;
     _dashBootsLevel = 0;
+    _attackSpeedLevel = 0;
+    _projectileSpeedLevel = 0;
+    _pickupRangeLevel = 0;
     _bossSpawned = false;
     _bossDefeated = false;
     _lastMovement = Vector2(1, 0);
@@ -688,16 +845,20 @@ class SurvivorGame extends FlameGame {
       }
     }
     _drawOrbitingBlades(canvas, center);
+    if (_damageFlashRemaining > 0) {
+      final opacity = 0.28 * (_damageFlashRemaining / damageFlashDuration);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, width, height),
+        Paint()..color = Color.fromRGBO(190, 24, 32, opacity),
+      );
+    }
   }
 
   void _drawOrbitTrack(Canvas canvas, Offset center) {
     if (_orbitingBlades == 0) return;
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: center,
-        width: 48 * 2 * 0.72,
-        height: 48 * 2 * 0.36,
-      ),
+    canvas.drawCircle(
+      center,
+      orbitRadius,
       Paint()
         ..color = const Color(0x557A584A)
         ..style = PaintingStyle.stroke
@@ -708,18 +869,24 @@ class SurvivorGame extends FlameGame {
   void _drawOrbitingBlades(Canvas canvas, Offset center) {
     for (var index = 0; index < _orbitingBlades; index++) {
       final angle = _orbitAngle + math.pi * 2 * index / _orbitingBlades;
-      final worldPosition =
-          _playerPosition + Vector2(math.cos(angle) * 48, math.sin(angle) * 48);
+      final bladeOffset = worldOffsetFromScreen(
+        Vector2(math.cos(angle) * orbitRadius, math.sin(angle) * orbitRadius),
+      );
+      final worldPosition = _playerPosition + bladeOffset;
       final point = _screenPosition(worldPosition, center);
       canvas.drawCircle(
         point,
-        10,
+        orbitOrbRadius + 3,
         Paint()
           ..color = const Color(0xCCB84D56)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
       );
-      canvas.drawCircle(point, 6, Paint()..color = const Color(0xFFFFB278));
-      canvas.drawCircle(point, 2.5, Paint()..color = const Color(0xFFFFE6B5));
+      canvas.drawCircle(
+        point,
+        orbitOrbRadius,
+        Paint()..color = const Color(0xFFFFB278),
+      );
+      canvas.drawCircle(point, 4, Paint()..color = const Color(0xFFFFE6B5));
     }
   }
 
@@ -771,18 +938,16 @@ class SurvivorGame extends FlameGame {
 
   void _drawGround(Canvas canvas, Offset center) {
     const tileSize = 108.0;
-    const halfWidth = tileSize * 0.72;
-    const halfHeight = tileSize * 0.36;
-    final originX = (_playerPosition.x / tileSize).floor();
-    final originY = (_playerPosition.y / tileSize).floor();
+    const halfWidth = tileSize * _isometricXScale;
+    const halfHeight = tileSize * _isometricYScale;
     final tilePaint = Paint();
     final outline = Paint()
       ..color = const Color(0x1C9AAA82)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
 
-    for (var x = originX - 10; x <= originX + 10; x++) {
-      for (var y = originY - 10; y <= originY + 10; y++) {
+    for (var x = -10; x < 10; x++) {
+      for (var y = -10; y < 10; y++) {
         final worldCenter = Vector2((x + 0.5) * tileSize, (y + 0.5) * tileSize);
         final point = _screenPosition(worldCenter, center);
         final diamond = Path()
@@ -805,12 +970,37 @@ class SurvivorGame extends FlameGame {
         }
       }
     }
+
+    final edge = arenaHalfExtent;
+    final corners = [
+      Vector2(-edge, -edge),
+      Vector2(edge, -edge),
+      Vector2(edge, edge),
+      Vector2(-edge, edge),
+    ];
+    final firstCorner = _screenPosition(corners.first, center);
+    final boundary = Path()..moveTo(firstCorner.dx, firstCorner.dy);
+    for (final corner in corners.skip(1)) {
+      final point = _screenPosition(corner, center);
+      boundary.lineTo(point.dx, point.dy);
+    }
+    boundary.close();
+    canvas.drawPath(
+      boundary,
+      Paint()
+        ..color = const Color(0x997D8E70)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
   }
 
   Offset _screenPosition(Vector2 worldPosition, Offset center) {
     final dx = worldPosition.x - _playerPosition.x;
     final dy = worldPosition.y - _playerPosition.y;
-    return Offset(center.dx + (dx - dy) * 0.72, center.dy + (dx + dy) * 0.36);
+    return Offset(
+      center.dx + (dx - dy) * _isometricXScale,
+      center.dy + (dx + dy) * _isometricYScale,
+    );
   }
 
   void _drawPlayer(Canvas canvas, Offset point) {
@@ -852,17 +1042,30 @@ class SurvivorGame extends FlameGame {
   }
 
   void _drawEnemy(Canvas canvas, Offset point, _Enemy enemy) {
-    if (enemy.isBoss) {
+    final sizeMultiplier = enemy.isBoss
+        ? 2.4
+        : enemy.isBrute
+        ? 1.55
+        : 1.0;
+    if (sizeMultiplier > 1) {
       canvas.save();
       canvas.translate(point.dx, point.dy);
-      canvas.scale(2.4);
+      canvas.scale(sizeMultiplier);
       canvas.translate(-point.dx, -point.dy);
     }
     canvas.drawOval(
       Rect.fromCenter(
         center: point.translate(0, 5),
-        width: enemy.isBoss ? 39 : 29,
-        height: enemy.isBoss ? 17 : 12,
+        width: enemy.isBoss
+            ? 39
+            : enemy.isBrute
+            ? 34
+            : 29,
+        height: enemy.isBoss
+            ? 17
+            : enemy.isBrute
+            ? 15
+            : 12,
       ),
       Paint()..color = const Color(0x66404B3B),
     );
@@ -878,6 +1081,8 @@ class SurvivorGame extends FlameGame {
       Paint()
         ..color = enemy.isBoss
             ? const Color(0xFF633B55)
+            : enemy.isBrute
+            ? const Color(0xFF704B42)
             : const Color(0xFF627255),
     );
     canvas.drawCircle(
@@ -886,17 +1091,34 @@ class SurvivorGame extends FlameGame {
       Paint()
         ..color = enemy.isBoss
             ? const Color(0xFF9B5B79)
+            : enemy.isBrute
+            ? const Color(0xFFB27155)
             : const Color(0xFF8B9875),
     );
     final eyePaint = Paint()
       ..color = enemy.isBoss
           ? const Color(0xFFFF424A)
+          : enemy.isBrute
+          ? const Color(0xFFFFB16E)
           : const Color(0xFFE28768);
     canvas.drawCircle(point.translate(-2.8, -8), 1.1, eyePaint);
     canvas.drawCircle(point.translate(2.8, -8), 1.1, eyePaint);
-    if (enemy.isBoss) {
+    if (sizeMultiplier > 1) {
       canvas.restore();
-      final barRect = Rect.fromLTWH(point.dx - 28, point.dy - 48, 56, 6);
+    }
+    if (enemy.isBoss || enemy.isBrute) {
+      final barWidth = enemy.isBoss ? 56.0 : 34.0;
+      final barHeight = enemy.isBoss ? 6.0 : 4.0;
+      final barTop = enemy.isBoss ? 48.0 : 30.0;
+      final barRect = Rect.fromLTWH(
+        point.dx - barWidth / 2,
+        point.dy - barTop,
+        barWidth,
+        barHeight,
+      );
+      final healthColor = enemy.isBoss
+          ? const Color(0xFFE16A67)
+          : const Color(0xFFD89062);
       canvas.drawRRect(
         RRect.fromRectAndRadius(barRect, const Radius.circular(3)),
         Paint()..color = const Color(0xFF33252B),
@@ -911,7 +1133,7 @@ class SurvivorGame extends FlameGame {
           ),
           const Radius.circular(3),
         ),
-        Paint()..color = const Color(0xFFE16A67),
+        Paint()..color = healthColor,
       );
     } else if (enemy.health == 1) {
       canvas.drawRRect(
@@ -931,6 +1153,7 @@ class _Enemy {
     required this.speed,
     required this.health,
     this.isBoss = false,
+    this.isBrute = false,
     this.contactDamage = 1,
     this.projectileTimer = 0,
   }) : maxHealth = health;
@@ -938,6 +1161,7 @@ class _Enemy {
   final Vector2 position;
   final double speed;
   final bool isBoss;
+  final bool isBrute;
   final int maxHealth;
   final int contactDamage;
   int health;
@@ -965,19 +1189,28 @@ class _LifePickup {
   double remainingLifetime = 20;
 }
 
-class _Bullet {
-  _Bullet({
+class GameBullet {
+  GameBullet({
     required this.position,
     required this.velocity,
     required this.damage,
     required this.isCritical,
+    this.piercing = true,
   });
 
   final Vector2 position;
   final Vector2 velocity;
   final int damage;
   final bool isCritical;
+  final bool piercing;
+  final Set<Object> _hitTargets = {};
   double life = 2.0;
+
+  bool registerHit(Object target) {
+    if (life <= 0 || !_hitTargets.add(target)) return false;
+    if (!piercing) life = 0;
+    return true;
+  }
 }
 
 class _Actor {
