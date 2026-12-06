@@ -37,6 +37,8 @@ void main() {
     tester,
   ) async {
     var restarted = false;
+    var continued = false;
+    var watchedAd = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -45,6 +47,12 @@ void main() {
             kills: 12,
             score: 120,
             highScore: 300,
+            canContinueAfterRewardedAd: true,
+            onWatchAdToContinue: () async {
+              watchedAd = true;
+              return true;
+            },
+            onContinue: () => continued = true,
             onRestart: () => restarted = true,
           ),
         ),
@@ -56,9 +64,41 @@ void main() {
     expect(find.text('Survived 01:23  ·  12 souls'), findsOneWidget);
     expect(find.text('120'), findsOneWidget);
     expect(find.text('300'), findsOneWidget);
+    expect(find.text('WATCH AD TO CONTINUE'), findsOneWidget);
+
+    await tester.tap(find.text('WATCH AD TO CONTINUE'));
+    await tester.pumpAndSettle();
+    expect(watchedAd, isTrue);
+    expect(continued, isTrue);
 
     await tester.tap(find.text('RISE AGAIN'));
     expect(restarted, isTrue);
+  });
+
+  testWidgets('disables rewarded continue until an ad provider is connected', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GameOverOverlay(
+            elapsed: '00:10',
+            kills: 1,
+            score: 10,
+            highScore: 10,
+            canContinueAfterRewardedAd: true,
+            onContinue: () {},
+            onRestart: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('REWARDED ADS ARE NOT CONNECTED YET'), findsOneWidget);
+    final continueButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'WATCH AD TO CONTINUE'),
+    );
+    expect(continueButton.onPressed, isNull);
   });
 
   testWidgets('offers three upgrade chests and reports the selected choice', (

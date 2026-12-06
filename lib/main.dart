@@ -210,6 +210,13 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 kills: _game.kills,
                 score: _game.score,
                 highScore: math.max(_highScore, _game.score),
+                canContinueAfterRewardedAd: _game.canContinueAfterRewardedAd,
+                onContinue: () {
+                  if (_game.continueAfterRewardedAd()) {
+                    setState(() {});
+                    _focusNode.requestFocus();
+                  }
+                },
                 onRestart: () {
                   _game.restart();
                   setState(() {});
@@ -455,13 +462,16 @@ class _BossHealthBar extends StatelessWidget {
   }
 }
 
-class GameOverOverlay extends StatelessWidget {
+class GameOverOverlay extends StatefulWidget {
   const GameOverOverlay({
     required this.elapsed,
     required this.kills,
     required this.score,
     required this.highScore,
+    required this.canContinueAfterRewardedAd,
+    required this.onContinue,
     required this.onRestart,
+    this.onWatchAdToContinue,
     super.key,
   });
 
@@ -469,7 +479,60 @@ class GameOverOverlay extends StatelessWidget {
   final int kills;
   final int score;
   final int highScore;
+  final bool canContinueAfterRewardedAd;
+  final Future<bool> Function()? onWatchAdToContinue;
+  final VoidCallback onContinue;
   final VoidCallback onRestart;
+
+  @override
+  State<GameOverOverlay> createState() => _GameOverOverlayState();
+}
+
+class _GameOverOverlayState extends State<GameOverOverlay> {
+  bool _isWatchingAd = false;
+  String? _adStatusMessage;
+
+  Future<void> _watchAdToContinue() async {
+    final showRewardedAd = widget.onWatchAdToContinue;
+    if (_isWatchingAd ||
+        !widget.canContinueAfterRewardedAd ||
+        showRewardedAd == null) {
+      return;
+    }
+
+    setState(() {
+      _isWatchingAd = true;
+      _adStatusMessage = null;
+    });
+
+    try {
+      final rewardEarned = await showRewardedAd();
+      if (!mounted) return;
+      if (rewardEarned) {
+        setState(() => _isWatchingAd = false);
+        widget.onContinue();
+        return;
+      }
+      setState(() {
+        _isWatchingAd = false;
+        _adStatusMessage = 'The ad was not completed; your run is unchanged.';
+      });
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'rewarded ad continue',
+          context: ErrorDescription('while showing a rewarded ad'),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _isWatchingAd = false;
+        _adStatusMessage = 'The ad could not be shown. Please try again.';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -516,7 +579,7 @@ class GameOverOverlay extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Survived $elapsed  ·  $kills souls',
+                    'Survived ${widget.elapsed}  ·  ${widget.kills} souls',
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.7),
                     ),
@@ -525,16 +588,53 @@ class GameOverOverlay extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _ScoreResult(label: 'SCORE', value: score),
+                      _ScoreResult(label: 'SCORE', value: widget.score),
                       const SizedBox(width: 36),
-                      _ScoreResult(label: 'HIGH SCORE', value: highScore),
+                      _ScoreResult(
+                        label: 'HIGH SCORE',
+                        value: widget.highScore,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 20),
                   const AdPlaceholder(),
                   const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed:
+                        _isWatchingAd ||
+                            !widget.canContinueAfterRewardedAd ||
+                            widget.onWatchAdToContinue == null
+                        ? null
+                        : _watchAdToContinue,
+                    icon: _isWatchingAd
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.play_circle_outline),
+                    label: Text(
+                      _isWatchingAd ? 'WATCHING AD…' : 'WATCH AD TO CONTINUE',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _adStatusMessage ??
+                        (widget.onWatchAdToContinue == null
+                            ? widget.canContinueAfterRewardedAd
+                                  ? 'REWARDED ADS ARE NOT CONNECTED YET'
+                                  : 'YOUR REWARDED CONTINUE HAS BEEN USED'
+                            : 'RETURN WITH ONE LIFE AND 10 SECONDS OF PROTECTION'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.55),
+                      fontSize: 10,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: onRestart,
+                    onPressed: widget.onRestart,
                     child: const Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: 18,

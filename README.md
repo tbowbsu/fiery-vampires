@@ -48,6 +48,8 @@ flutter run
   camera-relative too.
 - Attacks are automatic; stay moving to avoid enemies.
 
-When you die, a results overlay displays a reserved ad area. Replace the
-`AdPlaceholder` widget in `lib/main.dart` with the ad provider widget when
-integrating an ad SDK.
+When you die, the results screen offers one rewarded continue per run. A
+completed rewarded ad returns you with one life and ten seconds of
+invulnerability. The continue button stays unavailable until a rewarded-ad
+provider is connected. Replace the `AdPlaceholder` in `lib/main.dart` and
+provide its rewarded-ad callback when integrating an ad SDK.

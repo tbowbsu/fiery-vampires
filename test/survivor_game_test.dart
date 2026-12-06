@@ -332,6 +332,32 @@ void main() {
     expect(game.damageFlashRemaining, 0);
   });
 
+  test(
+    'rewarded continue restores one life and grants ten seconds of safety',
+    () {
+      final game = SurvivorGame(random: math.Random(17));
+
+      expect(game.tryDamagePlayer(SurvivorGame.startingLives), isTrue);
+      game.update(SurvivorGame.hitStopDuration);
+      game.update(0);
+      expect(game.isGameOver, isTrue);
+      expect(game.canContinueAfterRewardedAd, isTrue);
+
+      expect(game.continueAfterRewardedAd(), isTrue);
+      expect(game.isGameOver, isFalse);
+      expect(game.lives, 1);
+      expect(game.hitInvulnerabilityRemaining, 10);
+      expect(game.isPlayerInvulnerable, isTrue);
+      expect(game.canContinueAfterRewardedAd, isFalse);
+      expect(game.continueAfterRewardedAd(), isFalse);
+
+      game.update(5);
+      expect(game.hitInvulnerabilityRemaining, closeTo(5, 0.001));
+      game.restart();
+      expect(game.hitInvulnerabilityRemaining, 0);
+    },
+  );
+
   test('stopwatch stacks from a slow to a complete enemy freeze', () {
     final game = SurvivorGame(random: math.Random(1));
 

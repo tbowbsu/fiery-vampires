@@ -47,6 +47,7 @@ class SurvivorGame extends FlameGame {
   static const double contactDamageCooldown = 1;
   static const double hitStopDuration = 0.12;
   static const double hitInvulnerabilityDuration = 0.5;
+  static const double rewardedContinueInvulnerabilityDuration = 10;
   static const double damageFlashDuration = 0.22;
   static const double bossSpawnTime = 60;
   static const double enemyHealthGrowthPerMinute = 0.25;
@@ -140,6 +141,7 @@ class SurvivorGame extends FlameGame {
   int _bulletSizeLevel = 0;
   int _sonicFanLevel = 0;
   bool _scoreChestPending = false;
+  bool _rewardedContinueUsed = false;
   Vector2 _lastMovement = Vector2(1, 0);
   Vector2 _dashDirection = Vector2(1, 0);
   ActiveItem? _equippedActiveItem;
@@ -222,8 +224,10 @@ class SurvivorGame extends FlameGame {
       _hitInvulnerabilityRemaining > 0 ||
       _dashInvulnerabilityRemaining > 0 ||
       _dashInvulnerableThisFrame;
+  bool get canContinueAfterRewardedAd => _gameOver && !_rewardedContinueUsed;
   double get hitStopRemaining => _hitStopRemaining;
   double get damageFlashRemaining => _damageFlashRemaining;
+  double get hitInvulnerabilityRemaining => _hitInvulnerabilityRemaining;
   ActiveItem? get equippedActiveItem => _equippedActiveItem;
   bool get canActivateStopwatch =>
       _equippedActiveItem == ActiveItem.stopwatch &&
@@ -301,6 +305,18 @@ class SurvivorGame extends FlameGame {
 
     boss.health -= damage;
     _awardDefeatedEnemies();
+  }
+
+  bool continueAfterRewardedAd() {
+    if (!canContinueAfterRewardedAd) return false;
+
+    _lives = 1;
+    _gameOver = false;
+    _rewardedContinueUsed = true;
+    _hitStopRemaining = 0;
+    _damageFlashRemaining = 0;
+    _hitInvulnerabilityRemaining = rewardedContinueInvulnerabilityDuration;
+    return true;
   }
 
   bool activateActiveItem() {
@@ -935,6 +951,7 @@ class SurvivorGame extends FlameGame {
     _bulletSizeLevel = 0;
     _sonicFanLevel = 0;
     _scoreChestPending = false;
+    _rewardedContinueUsed = false;
     _lastMovement = Vector2(1, 0);
     _dashDirection = Vector2(1, 0);
     _equippedActiveItem = null;
