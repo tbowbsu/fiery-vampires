@@ -1260,6 +1260,12 @@ class SurvivorGame extends FlameGame {
       for (var y = -10; y < 10; y++) {
         final worldCenter = Vector2((x + 0.5) * tileSize, (y + 0.5) * tileSize);
         final point = _screenPosition(worldCenter, center);
+        if (point.dx < -halfWidth ||
+            point.dx > size.x + halfWidth ||
+            point.dy < -halfHeight ||
+            point.dy > size.y + halfHeight) {
+          continue;
+        }
         final diamond = Path()
           ..moveTo(point.dx, point.dy - halfHeight)
           ..lineTo(point.dx + halfWidth, point.dy)

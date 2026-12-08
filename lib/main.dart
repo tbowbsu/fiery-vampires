@@ -203,9 +203,38 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
     super.initState();
     unawaited(_loadHighScore());
     _hudTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      // Rebuild the Flutter overlay only when something it displays changed.
+      final signature = _hudSignature();
+      if (signature == _lastHudSignature) return;
+      _lastHudSignature = signature;
+      setState(() {});
     });
   }
+
+  Object? _lastHudSignature;
+
+  Object _hudSignature() => (
+    _formatTime(_game.elapsed),
+    _game.score,
+    _game.kills,
+    _game.lives,
+    _game.maxLives,
+    _game.isGameOver,
+    _game.isChoosingUpgrade,
+    _game.isBossAlive,
+    (_game.bossHealthFraction * 100).round(),
+    _game.equippedActiveItem,
+    _game.stopwatchLevel,
+    _game.dashBootsLevel,
+    _game.isStopwatchActive,
+    _game.isDashActive,
+    _game.stopwatchRemaining.ceil(),
+    (_game.dashRemaining * 10).ceil(),
+    _game.stopwatchCooldownRemaining.ceil(),
+    _game.dashCooldownRemaining.ceil(),
+    _game.canContinueAfterRewardedAd,
+  );
 
   Future<void> _loadHighScore() async {
     final highScore = await _highScoreStore.load();
@@ -293,7 +322,9 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            GameWidget<SurvivorGame>(game: _game, autofocus: false),
+            RepaintBoundary(
+              child: GameWidget<SurvivorGame>(game: _game, autofocus: false),
+            ),
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
