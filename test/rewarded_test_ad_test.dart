@@ -29,7 +29,7 @@ void main() {
             case 'MobileAds#initialize':
               return InitializationStatus({});
             case 'loadRewardedAd':
-              expect(
+              expectSync(
                 call.arguments['adUnitId'],
                 'ca-app-pub-3940256099942544/5224354917',
               );
@@ -71,6 +71,61 @@ void main() {
       expect(calls, contains('disposeAd'));
     });
   }
+
+  test(
+    'preloads once and shows the cached ad without another request',
+    () async {
+      final service = RewardedTestAd();
+      service.preload();
+      service.preload();
+      final ad = await requested.future;
+      ad.rewardedAdLoadCallback.onAdLoaded(ad);
+      await Future<void>.delayed(Duration.zero);
+
+      final result = service.show();
+      await shown.future;
+      expect(calls.where((call) => call == 'loadRewardedAd'), hasLength(1));
+      ad.onUserEarnedRewardCallback!(ad, RewardItem(1, 'continue'));
+      ad.fullScreenContentCallback!.onAdDismissedFullScreenContent!(ad);
+      expect(await result, isTrue);
+      service.dispose();
+    },
+  );
+
+  test(
+    'disposes an ad that finishes loading after the menu is closed',
+    () async {
+      final service = RewardedTestAd();
+      service.preload();
+      final ad = await requested.future;
+      service.dispose();
+      ad.rewardedAdLoadCallback.onAdLoaded(ad);
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, contains('disposeAd'));
+      expect(calls, isNot(contains('showAdWithoutView')));
+    },
+  );
+
+  test('retries a failed preload when the player chooses to watch', () async {
+    final service = RewardedTestAd();
+    service.preload();
+    final failedAd = await requested.future;
+    requested = Completer<RewardedAd>();
+    // ignore: invalid_use_of_protected_member
+    failedAd.rewardedAdLoadCallback.onAdFailedToLoad(
+      LoadAdError(1, 'test', 'offline', null),
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    final result = service.show();
+    final ad = await requested.future;
+    ad.rewardedAdLoadCallback.onAdLoaded(ad);
+    await shown.future;
+    ad.fullScreenContentCallback!.onAdDismissedFullScreenContent!(ad);
+    expect(await result, isFalse);
+    expect(calls.where((call) => call == 'loadRewardedAd'), hasLength(2));
+    service.dispose();
+  });
 
   test('reports an ad show failure without granting a reward', () async {
     final result = RewardedTestAd().show();

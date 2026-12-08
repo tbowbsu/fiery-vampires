@@ -43,6 +43,19 @@ class MainMenuScreen extends StatefulWidget {
 class _MainMenuScreenState extends State<MainMenuScreen> {
   late Future<SharedPreferences> _preferences = _loadSettings();
   AppSettings _settings = const AppSettings();
+  final RewardedTestAd _rewardedAd = RewardedTestAd();
+
+  @override
+  void initState() {
+    super.initState();
+    _rewardedAd.preload();
+  }
+
+  @override
+  void dispose() {
+    _rewardedAd.dispose();
+    super.dispose();
+  }
 
   Future<SharedPreferences> _loadSettings() async {
     final preferences = await SharedPreferences.getInstance();
@@ -111,10 +124,13 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                       children: [
                         FilledButton.icon(
                           onPressed: () {
+                            _rewardedAd.preload();
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (context) =>
-                                    SurvivalScreen(settings: _settings),
+                                builder: (context) => SurvivalScreen(
+                                  settings: _settings,
+                                  rewardedAd: _rewardedAd,
+                                ),
                               ),
                             );
                           },
@@ -153,9 +169,14 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
 }
 
 class SurvivalScreen extends StatefulWidget {
-  const SurvivalScreen({this.settings = const AppSettings(), super.key});
+  const SurvivalScreen({
+    this.settings = const AppSettings(),
+    this.rewardedAd,
+    super.key,
+  });
 
   final AppSettings settings;
+  final RewardedTestAd? rewardedAd;
 
   @override
   State<SurvivalScreen> createState() => _SurvivalScreenState();
@@ -354,7 +375,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 highScore: math.max(_highScore, _game.score),
                 canContinueAfterRewardedAd: _game.canContinueAfterRewardedAd,
                 onWatchAdToContinue: RewardedTestAd.isSupported
-                    ? RewardedTestAd().show
+                    ? widget.rewardedAd?.show
                     : null,
                 onContinue: () {
                   if (_game.continueAfterRewardedAd()) {
@@ -363,6 +384,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                   }
                 },
                 onRestart: () {
+                  widget.rewardedAd?.preload();
                   _game.restart();
                   setState(() {});
                   _focusNode.requestFocus();

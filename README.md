@@ -60,7 +60,8 @@ are saved between app launches and apply to the next run.
 
 When you die, the results screen offers one rewarded continue per run. A
 completed Android test ad returns you with one life and ten seconds of
-invulnerability. Tap **Watch Test Ad to Continue** to load and view it; an
+invulnerability. The app preloads a test ad while the main menu is open;
+tap **Watch Test Ad to Continue** to view it. An
 internet connection and an Android device or emulator with Google Play
 services are required. If the ad fails to load or is dismissed before earning
 the reward, the run remains unchanged and you can retry. Test ads are not
