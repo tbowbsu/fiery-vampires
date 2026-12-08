@@ -1,0 +1,99 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+// The plugin exposes its test channel through this internal API.
+// ignore: implementation_imports
+import 'package:google_mobile_ads/src/ad_instance_manager.dart';
+
+import 'package:fiery_vampires/rewarded_test_ad.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Completer<RewardedAd> requested;
+  late Completer<void> shown;
+  late List<String> calls;
+
+  setUp(() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    instanceManager = AdInstanceManager('plugins.flutter.io/google_mobile_ads');
+    requested = Completer<RewardedAd>();
+    shown = Completer<void>();
+    calls = [];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(instanceManager.channel, (call) async {
+          calls.add(call.method);
+          switch (call.method) {
+            case 'MobileAds#initialize':
+              return InitializationStatus({});
+            case 'loadRewardedAd':
+              expect(
+                call.arguments['adUnitId'],
+                'ca-app-pub-3940256099942544/5224354917',
+              );
+              requested.complete(
+                instanceManager.adFor(call.arguments['adId'] as int)
+                    as RewardedAd,
+              );
+              return null;
+            case 'showAdWithoutView':
+              shown.complete();
+              return null;
+            case 'disposeAd':
+            case '_init':
+              return null;
+            default:
+              throw StateError('Unexpected ad method: ${call.method}');
+          }
+        });
+  });
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(instanceManager.channel, null);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final earnedReward in [true, false]) {
+    test('returns $earnedReward when the test ad is dismissed', () async {
+      final result = RewardedTestAd().show();
+      final ad = await requested.future;
+      ad.rewardedAdLoadCallback.onAdLoaded(ad);
+      await shown.future;
+      if (earnedReward) {
+        ad.onUserEarnedRewardCallback!(ad, RewardItem(1, 'continue'));
+      }
+      ad.fullScreenContentCallback!.onAdDismissedFullScreenContent!(ad);
+
+      expect(await result, earnedReward);
+      expect(calls, contains('disposeAd'));
+    });
+  }
+
+  test('reports an ad show failure without granting a reward', () async {
+    final result = RewardedTestAd().show();
+    final expectation = expectLater(result, throwsStateError);
+    final ad = await requested.future;
+    ad.rewardedAdLoadCallback.onAdLoaded(ad);
+    await shown.future;
+    // ignore: invalid_use_of_protected_member
+    final error = AdError(1, 'test', 'show failed');
+    ad.fullScreenContentCallback!.onAdFailedToShowFullScreenContent!(ad, error);
+    await expectation;
+    expect(calls, contains('disposeAd'));
+  });
+
+  test('reports a load failure without showing an ad', () async {
+    final result = RewardedTestAd().show();
+    final expectation = expectLater(result, throwsStateError);
+    final ad = await requested.future;
+    // ignore: invalid_use_of_protected_member
+    ad.rewardedAdLoadCallback.onAdFailedToLoad(
+      LoadAdError(1, 'test', 'offline', null),
+    );
+    await expectation;
+    expect(calls, isNot(contains('showAdWithoutView')));
+  });
+}

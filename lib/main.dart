@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_settings.dart';
 import 'game_audio.dart';
 import 'high_score_store.dart';
+import 'rewarded_test_ad.dart';
 import 'settings_screen.dart';
 import 'survivor_game.dart';
 
@@ -352,6 +353,9 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 score: _game.score,
                 highScore: math.max(_highScore, _game.score),
                 canContinueAfterRewardedAd: _game.canContinueAfterRewardedAd,
+                onWatchAdToContinue: RewardedTestAd.isSupported
+                    ? RewardedTestAd().show
+                    : null,
                 onContinue: () {
                   if (_game.continueAfterRewardedAd()) {
                     setState(() {});
@@ -696,7 +700,9 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
+    return PopScope(
+      canPop: !_isWatchingAd,
+      child: ColoredBox(
       color: const Color(0xC9101714),
       child: Center(
         child: SingleChildScrollView(
@@ -757,8 +763,8 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
                     ],
                   ),
                   const SizedBox(height: 20),
-                  const AdPlaceholder(),
-                  const SizedBox(height: 20),
+                  if (widget.onWatchAdToContinue != null)
+                    const Text('ANDROID TEST AD'),
                   FilledButton.icon(
                     onPressed:
                         _isWatchingAd ||
@@ -774,16 +780,18 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
                           )
                         : const Icon(Icons.play_circle_outline),
                     label: Text(
-                      _isWatchingAd ? 'WATCHING AD…' : 'WATCH AD TO CONTINUE',
+                      _isWatchingAd
+                          ? 'LOADING OR WATCHING TEST AD…'
+                          : 'WATCH TEST AD TO CONTINUE',
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     _adStatusMessage ??
-                        (widget.onWatchAdToContinue == null
-                            ? widget.canContinueAfterRewardedAd
-                                  ? 'REWARDED ADS ARE NOT CONNECTED YET'
-                                  : 'YOUR REWARDED CONTINUE HAS BEEN USED'
+                        (!widget.canContinueAfterRewardedAd
+                            ? 'YOUR REWARDED CONTINUE HAS BEEN USED'
+                            : widget.onWatchAdToContinue == null
+                            ? 'TEST ADS ARE AVAILABLE ON ANDROID ONLY'
                             : 'RETURN WITH ONE LIFE AND 10 SECONDS OF PROTECTION'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -794,7 +802,7 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
                   ),
                   const SizedBox(height: 12),
                   FilledButton(
-                    onPressed: widget.onRestart,
+                    onPressed: _isWatchingAd ? null : widget.onRestart,
                     child: const Padding(
                       padding: EdgeInsets.symmetric(
                         horizontal: 18,
@@ -813,6 +821,7 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -991,44 +1000,6 @@ class _ScoreResult extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class AdPlaceholder extends StatelessWidget {
-  const AdPlaceholder({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    // Replace this widget with the chosen ad provider's widget when integrating ads.
-    return Container(
-      width: double.infinity,
-      height: 220,
-      decoration: BoxDecoration(
-        color: const Color(0xFF101714),
-        border: Border.all(color: const Color(0xFF46534A)),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.ads_click,
-            size: 30,
-            color: Colors.white.withValues(alpha: 0.38),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'AD GOES HERE',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.78),
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 3,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

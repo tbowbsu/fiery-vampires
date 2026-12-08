@@ -59,7 +59,13 @@ are saved between app launches and apply to the next run.
 - Attacks are automatic; stay moving to avoid enemies.
 
 When you die, the results screen offers one rewarded continue per run. A
-completed rewarded ad returns you with one life and ten seconds of
-invulnerability. The continue button stays unavailable until a rewarded-ad
-provider is connected. Replace the `AdPlaceholder` in `lib/main.dart` and
-provide its rewarded-ad callback when integrating an ad SDK.
+completed Android test ad returns you with one life and ten seconds of
+invulnerability. Tap **Watch Test Ad to Continue** to load and view it; an
+internet connection and an Android device or emulator with Google Play
+services are required. If the ad fails to load or is dismissed before earning
+the reward, the run remains unchanged and you can retry. Test ads are not
+available on desktop or web.
+
+The Android app ID and rewarded ad unit ID are Google's public test IDs; these
+ads do not generate revenue. Before publishing with real ads, configure your
+own AdMob IDs and implement any required privacy and consent handling.

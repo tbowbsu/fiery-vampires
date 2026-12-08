@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -145,9 +147,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
   });
 
-  testWidgets('shows the ad slot and restart action on the death overlay', (
-    tester,
-  ) async {
+  testWidgets('awards a continue after a rewarded test ad', (tester) async {
     var restarted = false;
     var continued = false;
     var watchedAd = false;
@@ -174,13 +174,13 @@ void main() {
     );
 
     expect(find.text('THE NIGHT CLAIMS YOU'), findsOneWidget);
-    expect(find.text('AD GOES HERE'), findsOneWidget);
+    expect(find.text('ANDROID TEST AD'), findsOneWidget);
     expect(find.text('Survived 01:23  ·  12 souls'), findsOneWidget);
     expect(find.text('120'), findsOneWidget);
     expect(find.text('300'), findsOneWidget);
-    expect(find.text('WATCH AD TO CONTINUE'), findsOneWidget);
+    expect(find.text('WATCH TEST AD TO CONTINUE'), findsOneWidget);
 
-    await tester.tap(find.text('WATCH AD TO CONTINUE'));
+    await tester.tap(find.text('WATCH TEST AD TO CONTINUE'));
     await tester.pumpAndSettle();
     expect(watchedAd, isTrue);
     expect(continued, isTrue);
@@ -192,7 +192,7 @@ void main() {
     expect(returnedToMenu, isTrue);
   });
 
-  testWidgets('disables rewarded continue until an ad provider is connected', (
+  testWidgets('disables rewarded test ads on unsupported platforms', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -211,11 +211,107 @@ void main() {
       ),
     );
 
-    expect(find.text('REWARDED ADS ARE NOT CONNECTED YET'), findsOneWidget);
+    expect(find.text('TEST ADS ARE AVAILABLE ON ANDROID ONLY'), findsOneWidget);
     final continueButton = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'WATCH AD TO CONTINUE'),
+      find.widgetWithText(FilledButton, 'WATCH TEST AD TO CONTINUE'),
     );
     expect(continueButton.onPressed, isNull);
+  });
+
+  testWidgets('keeps the run unchanged when a test ad earns no reward', (
+    tester,
+  ) async {
+    final ad = Completer<bool>();
+    var continued = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GameOverOverlay(
+            elapsed: '00:10',
+            kills: 1,
+            score: 100,
+            highScore: 100,
+            canContinueAfterRewardedAd: true,
+            onWatchAdToContinue: () => ad.future,
+            onContinue: () => continued = true,
+            onRestart: () {},
+            onMainMenu: () {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('WATCH TEST AD TO CONTINUE'));
+    await tester.pump();
+    expect(find.text('LOADING OR WATCHING TEST AD…'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'RISE AGAIN'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'MAIN MENU'))
+          .onPressed,
+      isNull,
+    );
+    ad.complete(false);
+    await tester.pumpAndSettle();
+    expect(continued, isFalse);
+    expect(
+      find.text('The ad was not completed; your run is unchanged.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'WATCH TEST AD TO CONTINUE'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('reports an ad error and allows retrying', (tester) async {
+    final oldOnError = FlutterError.onError;
+    FlutterErrorDetails? reportedError;
+    FlutterError.onError = (details) => reportedError = details;
+    addTearDown(() => FlutterError.onError = oldOnError);
+    var continued = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GameOverOverlay(
+            elapsed: '00:10',
+            kills: 1,
+            score: 100,
+            highScore: 100,
+            canContinueAfterRewardedAd: true,
+            onWatchAdToContinue: () async => throw StateError('offline'),
+            onContinue: () => continued = true,
+            onRestart: () {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('WATCH TEST AD TO CONTINUE'));
+    await tester.pumpAndSettle();
+    expect(continued, isFalse);
+    expect(reportedError?.exception, isA<StateError>());
+    expect(
+      find.text('The ad could not be shown. Please try again.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'WATCH TEST AD TO CONTINUE'),
+          )
+          .onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('offers three upgrade chests and reports the selected choice', (
