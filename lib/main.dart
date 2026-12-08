@@ -4,9 +4,12 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_settings.dart';
 import 'game_audio.dart';
 import 'high_score_store.dart';
+import 'settings_screen.dart';
 import 'survivor_game.dart';
 
 Future<void> main() async {
@@ -24,13 +27,134 @@ class VampireSurvivorsApp extends StatelessWidget {
       title: 'Nightfall',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(),
-      home: const SurvivalScreen(),
+      home: const MainMenuScreen(),
+    );
+  }
+}
+
+class MainMenuScreen extends StatefulWidget {
+  const MainMenuScreen({super.key});
+
+  @override
+  State<MainMenuScreen> createState() => _MainMenuScreenState();
+}
+
+class _MainMenuScreenState extends State<MainMenuScreen> {
+  late Future<SharedPreferences> _preferences = _loadSettings();
+  AppSettings _settings = const AppSettings();
+
+  Future<SharedPreferences> _loadSettings() async {
+    final preferences = await SharedPreferences.getInstance();
+    _settings = AppSettings.load(preferences);
+    return preferences;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF101A18),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.nightlight_round,
+                  color: Color(0xFFE7B85C),
+                  size: 64,
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'NIGHTFALL',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Color(0xFFF3E7CE),
+                    fontSize: 32,
+                    letterSpacing: 5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'SURVIVE THE HOLLOW WOODS',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    letterSpacing: 2,
+                  ),
+                ),
+                const SizedBox(height: 32),
+                FutureBuilder<SharedPreferences>(
+                  future: _preferences,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      return Column(
+                        children: [
+                          const Text('Could not load settings.'),
+                          TextButton(
+                            onPressed: () {
+                              setState(() => _preferences = _loadSettings());
+                            },
+                            child: const Text('RETRY'),
+                          ),
+                        ],
+                      );
+                    }
+                    final preferences = snapshot.data;
+                    if (preferences == null) {
+                      return const CircularProgressIndicator();
+                    }
+                    return Column(
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (context) =>
+                                    SurvivalScreen(settings: _settings),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text('START GAME'),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (context) => SettingsScreen(
+                                  preferences: preferences,
+                                  settings: _settings,
+                                  onChanged: (settings) {
+                                    setState(() => _settings = settings);
+                                  },
+                                ),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.settings),
+                          label: const Text('SETTINGS'),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
 class SurvivalScreen extends StatefulWidget {
-  const SurvivalScreen({super.key});
+  const SurvivalScreen({this.settings = const AppSettings(), super.key});
+
+  final AppSettings settings;
 
   @override
   State<SurvivalScreen> createState() => _SurvivalScreenState();
@@ -44,6 +168,9 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
   Vector2 _touchDirection = Vector2.zero();
   int _highScore = 0;
   late final SurvivorGame _game = SurvivorGame(
+    soundVolume: widget.settings.soundEnabled
+        ? widget.settings.volume / 100
+        : 0,
     onGameOver: (score) {
       unawaited(_recordHighScore(score));
     },
@@ -162,11 +289,23 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                         final controls = Row(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            _JoystickPad(onChanged: _onJoystickChanged),
+                            if (widget.settings.joystickOnRight)
+                              _buildSurvivalStats()
+                            else
+                              _JoystickPad(
+                                key: const ValueKey('movement-joystick'),
+                                onChanged: _onJoystickChanged,
+                              ),
                             const Spacer(),
                             if (!compact) _buildActiveAbilitySlot(),
                             if (!compact) const Spacer(),
-                            _buildSurvivalStats(),
+                            if (widget.settings.joystickOnRight)
+                              _JoystickPad(
+                                key: const ValueKey('movement-joystick'),
+                                onChanged: _onJoystickChanged,
+                              )
+                            else
+                              _buildSurvivalStats(),
                           ],
                         );
                         if (!compact) return controls;
@@ -175,7 +314,9 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Align(
-                              alignment: Alignment.centerRight,
+                              alignment: widget.settings.joystickOnRight
+                                  ? Alignment.centerLeft
+                                  : Alignment.centerRight,
                               child: _buildActiveAbilitySlot(),
                             ),
                             const SizedBox(height: 10),
@@ -222,6 +363,9 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                   setState(() {});
                   _focusNode.requestFocus();
                 },
+                onMainMenu: Navigator.of(context).canPop()
+                    ? () => Navigator.of(context).pop()
+                    : null,
               ),
           ],
         ),
@@ -233,7 +377,21 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.nightlight_round, color: Color(0xFFE7B85C), size: 25),
+        if (Navigator.of(context).canPop())
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            tooltip: 'Return to main menu (ends run)',
+            icon: const Icon(Icons.arrow_back, color: Color(0xFFE7B85C)),
+            iconSize: 25,
+            constraints: const BoxConstraints(minWidth: 25, minHeight: 25),
+            padding: EdgeInsets.zero,
+          )
+        else
+          const Icon(
+            Icons.nightlight_round,
+            color: Color(0xFFE7B85C),
+            size: 25,
+          ),
         const SizedBox(width: 10),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,6 +630,7 @@ class GameOverOverlay extends StatefulWidget {
     required this.onContinue,
     required this.onRestart,
     this.onWatchAdToContinue,
+    this.onMainMenu,
     super.key,
   });
 
@@ -483,6 +642,7 @@ class GameOverOverlay extends StatefulWidget {
   final Future<bool> Function()? onWatchAdToContinue;
   final VoidCallback onContinue;
   final VoidCallback onRestart;
+  final VoidCallback? onMainMenu;
 
   @override
   State<GameOverOverlay> createState() => _GameOverOverlayState();
@@ -643,6 +803,11 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
                       child: Text('RISE AGAIN'),
                     ),
                   ),
+                  if (widget.onMainMenu != null)
+                    TextButton(
+                      onPressed: _isWatchingAd ? null : widget.onMainMenu,
+                      child: const Text('MAIN MENU'),
+                    ),
                 ],
               ),
             ),
@@ -869,7 +1034,7 @@ class AdPlaceholder extends StatelessWidget {
 }
 
 class _JoystickPad extends StatefulWidget {
-  const _JoystickPad({required this.onChanged});
+  const _JoystickPad({required this.onChanged, super.key});
 
   final ValueChanged<Vector2> onChanged;
 

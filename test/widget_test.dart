@@ -1,3 +1,4 @@
+import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,8 +12,119 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('shows the survival game and movement controls', (tester) async {
+  testWidgets('starts a new game from the menu and returns to it', (
+    tester,
+  ) async {
     await tester.pumpWidget(const VampireSurvivorsApp());
+    await tester.pumpAndSettle();
+    expect(find.text('START GAME'), findsOneWidget);
+    expect(find.byType(SurvivalScreen), findsNothing);
+
+    await tester.tap(find.text('START GAME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(SurvivalScreen), findsOneWidget);
+    final firstGame = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game;
+
+    await tester.tap(find.byTooltip('Return to main menu (ends run)'));
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('START GAME'), findsOneWidget);
+    expect(find.byType(SurvivalScreen), findsNothing);
+
+    await tester.tap(find.text('START GAME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final secondGame = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game;
+    expect(secondGame, isNot(same(firstGame)));
+  });
+
+  testWidgets('persists settings and applies them to new games', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const VampireSurvivorsApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SETTINGS'));
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip('Decrease volume'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('70%'), findsOneWidget);
+    await tester.tap(find.text('Sound effects'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Right-side joystick'));
+    await tester.pumpAndSettle();
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(600, 800);
+    await tester.pump();
+    await tester.tap(find.text('START GAME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    var game = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game!;
+    expect(game.soundVolume, 0);
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('movement-joystick'))).dx,
+      greaterThan(tester.getCenter(find.text('WASD / ARROWS TO MOVE')).dx),
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const VampireSurvivorsApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SETTINGS'));
+    await tester.pumpAndSettle();
+    expect(find.text('70%'), findsOneWidget);
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Sound effects'),
+          )
+          .value,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.widgetWithText(SwitchListTile, 'Right-side joystick'),
+          )
+          .value,
+      isTrue,
+    );
+
+    await tester.tap(find.text('Sound effects'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('START GAME'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    game = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game!;
+    expect(game.soundVolume, 0.7);
+    expect(
+      tester.getCenter(find.byKey(const ValueKey('movement-joystick'))).dx,
+      greaterThan(tester.getCenter(find.text('WASD / ARROWS TO MOVE')).dx),
+    );
+  });
+
+  testWidgets('shows the survival game and movement controls', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SurvivalScreen()));
     await tester.pump();
 
     expect(find.text('NIGHTFALL'), findsOneWidget);
@@ -25,7 +137,7 @@ void main() {
   testWidgets('keeps keyboard focus on the survival screen for movement', (
     tester,
   ) async {
-    await tester.pumpWidget(const VampireSurvivorsApp());
+    await tester.pumpWidget(const MaterialApp(home: SurvivalScreen()));
     await tester.pump();
 
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'survival-screen');
@@ -39,6 +151,7 @@ void main() {
     var restarted = false;
     var continued = false;
     var watchedAd = false;
+    var returnedToMenu = false;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -54,6 +167,7 @@ void main() {
             },
             onContinue: () => continued = true,
             onRestart: () => restarted = true,
+            onMainMenu: () => returnedToMenu = true,
           ),
         ),
       ),
@@ -73,6 +187,9 @@ void main() {
 
     await tester.tap(find.text('RISE AGAIN'));
     expect(restarted, isTrue);
+    await tester.ensureVisible(find.text('MAIN MENU'));
+    await tester.tap(find.text('MAIN MENU'));
+    expect(returnedToMenu, isTrue);
   });
 
   testWidgets('disables rewarded continue until an ad provider is connected', (

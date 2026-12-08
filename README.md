@@ -43,6 +43,14 @@ flutter pub get
 flutter run
 ```
 
+Choose **Start Game** on the main menu to begin a run. Use the back arrow
+during a run, or **Main Menu** on the results screen, to return to the menu.
+Returning to the menu ends the current run.
+
+Open **Settings** from the main menu to adjust sound volume in 10% steps,
+toggle sound effects, or move the touch joystick to the right. These settings
+are saved between app launches and apply to the next run.
+
 ## Controls
 
 - **WASD** or **arrow keys** to move relative to the camera on desktop.

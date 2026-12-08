@@ -35,7 +35,7 @@ class UpgradeOption {
 }
 
 class SurvivorGame extends FlameGame {
-  SurvivorGame({this.onGameOver, math.Random? random})
+  SurvivorGame({this.onGameOver, this.soundVolume = 1, math.Random? random})
     : _random = random ?? math.Random();
 
   static const int pointsPerKill = 100;
@@ -100,6 +100,7 @@ class SurvivorGame extends FlameGame {
   static const double dashStartingCooldown = 8;
 
   final ValueChanged<int>? onGameOver;
+  final double soundVolume;
   final math.Random _random;
   final List<_Enemy> _enemies = [];
   final List<GameBullet> _bullets = [];
@@ -151,6 +152,12 @@ class SurvivorGame extends FlameGame {
   ActiveItem? _equippedActiveItem;
   bool _dashInvulnerableThisFrame = false;
   bool _gameOver = false;
+
+  void _playSound(GameSound sound, {required double volume}) {
+    if (soundVolume > 0) {
+      GameAudio.play(sound, volume: volume * soundVolume);
+    }
+  }
 
   double get elapsed => _elapsed;
   double get enemyHealthMultiplier => _healthMultiplierAt(_elapsed);
@@ -296,7 +303,7 @@ class SurvivorGame extends FlameGame {
     _damageSpeedBoostRemaining = damageSpeedBoostDuration;
     _damageFlashRemaining = damageFlashDuration;
     _hitInvulnerabilityRemaining = hitInvulnerabilityDuration;
-    GameAudio.play(GameSound.hit, volume: 0.7);
+    _playSound(GameSound.hit, volume: 0.7);
     return true;
   }
 
@@ -334,7 +341,7 @@ class SurvivorGame extends FlameGame {
       _dashRemaining = dashDuration;
       _dashInvulnerabilityRemaining = dashInvulnerabilityDuration;
       _dashCooldownRemaining = dashCooldownDuration;
-      GameAudio.play(GameSound.dash, volume: 0.65);
+      _playSound(GameSound.dash, volume: 0.65);
       return true;
     }
     return false;
@@ -466,7 +473,7 @@ class SurvivorGame extends FlameGame {
       1 + elapsed / bossSpawnTime * enemyHealthGrowthPerMinute;
 
   void _spawnBoss(double elapsedAtSpawn) {
-    GameAudio.play(GameSound.bossSpawn, volume: 0.8);
+    _playSound(GameSound.bossSpawn, volume: 0.8);
     final angle = _random.nextDouble() * math.pi * 2;
     const distance = 320.0;
     final position =
@@ -501,7 +508,7 @@ class SurvivorGame extends FlameGame {
       );
       _fireBullet(direction, isSonicBoom: true);
     }
-    GameAudio.play(GameSound.shot, volume: 0.2);
+    _playSound(GameSound.shot, volume: 0.2);
   }
 
   _Enemy? _findTarget() {
@@ -684,7 +691,7 @@ class SurvivorGame extends FlameGame {
               initialLifePickupRange * initialLifePickupRange) {
         _lives += 1;
         pickup.remainingLifetime = 0;
-        GameAudio.play(GameSound.lifePickup, volume: 0.7);
+        _playSound(GameSound.lifePickup, volume: 0.7);
       }
     }
     _lifePickups.removeWhere((pickup) => pickup.remainingLifetime <= 0);
@@ -904,7 +911,7 @@ class SurvivorGame extends FlameGame {
                 damage: bossProjectileDamage,
               ),
             );
-            GameAudio.play(GameSound.bossProjectile, volume: 0.4);
+            _playSound(GameSound.bossProjectile, volume: 0.4);
           }
           enemy.projectileTimer = bossProjectileInterval;
         }
