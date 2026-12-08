@@ -11,6 +11,7 @@ import 'game_audio.dart';
 import 'high_score_store.dart';
 import 'rewarded_test_ad.dart';
 import 'settings_screen.dart';
+import 'stats_screen.dart';
 import 'survivor_game.dart';
 
 Future<void> main() async {
@@ -136,6 +137,18 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                           },
                           icon: const Icon(Icons.play_arrow),
                           label: const Text('START GAME'),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (context) => StatsScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.emoji_events),
+                          label: const Text('HIGH SCORES'),
                         ),
                         const SizedBox(height: 12),
                         OutlinedButton.icon(
