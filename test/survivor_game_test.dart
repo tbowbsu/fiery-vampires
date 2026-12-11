@@ -42,17 +42,16 @@ void main() {
     expect(SurvivorGame.initialPlayerSpeed / fastestCommonEnemy, lessThan(1.1));
   });
 
-  test('enemy spawn interval decreases as the run progresses', () {
+  test('spawn frequency grows alongside enemy health and respects its cap', () {
     final game = SurvivorGame(random: math.Random(7));
     final initialInterval = game.enemySpawnInterval;
 
     game.update(60);
-
-    expect(game.enemySpawnInterval, lessThan(initialInterval));
-    expect(
-      game.enemySpawnInterval,
-      greaterThanOrEqualTo(SurvivorGame.minimumEnemySpawnInterval),
-    );
+    expect(game.enemySpawnInterval, closeTo(initialInterval / 1.25, 0.0001));
+    game.update(60);
+    expect(game.enemySpawnInterval, closeTo(initialInterval / 1.5, 0.0001));
+    game.update(1200);
+    expect(game.enemySpawnInterval, SurvivorGame.minimumEnemySpawnInterval);
   });
 
   test('enemy health scales continuously with elapsed time', () {
@@ -168,10 +167,88 @@ void main() {
     final game = SurvivorGame(random: math.Random(10));
 
     game.update(SurvivorGame.bossSpawnTime);
-    expect(game.lives, game.maxLives);
+    expect(game.health, game.maxHealth);
     game.damageBoss(1000);
 
     expect(game.lifePickupCount, 0);
+  });
+
+  test('life drops use a two percent chance when below maximum health', () {
+    for (final (roll, expectedCount) in [(0.019, 1), (0.02, 0)]) {
+      final game = SurvivorGame(random: _FixedRandom(roll), soundVolume: 0);
+      game.update(SurvivorGame.bossSpawnTime);
+      expect(game.tryDamagePlayer(1), isTrue);
+
+      game.damageBoss(1000);
+
+      expect(game.lifePickupCount, expectedCount);
+      expect(game.score, 100);
+    }
+  });
+
+  test('health pickups restore half of maximum health', () {
+    for (final (damage, expectedHealth) in [(60.0, 89.999), (20.0, 100.0)]) {
+      final game = SurvivorGame(random: _FixedRandom(0), soundVolume: 0);
+      game.update(SurvivorGame.bossSpawnTime);
+      expect(game.tryDamagePlayer(damage), isTrue);
+      game.update(SurvivorGame.hitStopDuration);
+      game.damageBoss(1000);
+      expect(game.lifePickupCount, 1);
+      game.chooseUpgrade(game.upgradeOptions.first.type);
+
+      game.setMovement(Vector2(-1, 0));
+      game.update(15.5);
+      expect(game.tryDamagePlayer(0.001), isTrue);
+      game.update(SurvivorGame.hitStopDuration);
+      game.update(0.3);
+      expect(game.lifePickupCount, 0);
+      expect(game.health, closeTo(expectedHealth, 0.001));
+    }
+  });
+
+  test('boss projectiles scale damage with health at spawn', () {
+    final game = SurvivorGame(random: _FixedRandom(0.5), soundVolume: 0);
+    game.update(SurvivorGame.bossSpawnTime);
+    game.update(3.2);
+    expect(
+      game.health,
+      closeTo(100 - SurvivorGame.bossProjectileDamage * 1.25, 0.001),
+    );
+  });
+
+  test(
+    'contact damage preserves initial balance and scales for later bosses',
+    () {
+      final common = SurvivorGame(random: _FixedRandom(0.5), soundVolume: 0);
+      common.update(0);
+      common.setMovement(Vector2(-1, 0));
+      common.update(5.65);
+      expect(common.health, closeTo(100 - 100 / 3, 0.001));
+
+      final brute = SurvivorGame(random: _FixedRandom(0), soundVolume: 0);
+      brute.update(0);
+      brute.setMovement(Vector2(1, 0));
+      brute.update(7.7);
+      expect(brute.health, closeTo(100 - 200 / 3, 0.001));
+
+      final boss = SurvivorGame(random: _FixedRandom(0.5), soundVolume: 0);
+      boss.update(SurvivorGame.bossSpawnTime);
+      boss.setMovement(Vector2(1, 0));
+      boss.update(16);
+      expect(boss.health, closeTo(100 - 200 / 3 * 1.25, 0.001));
+    },
+  );
+
+  test('brutes award 250 points and common enemies award 100', () {
+    for (final (roll, points) in [(0.0, 250), (0.5, 100)]) {
+      final game = SurvivorGame(random: _FixedRandom(roll), soundVolume: 0);
+      for (var i = 0; i < 1000 && game.kills == 0 && !game.isGameOver; i++) {
+        game.update(0.05);
+      }
+
+      expect(game.kills, greaterThan(0));
+      expect(game.score, game.kills * points);
+    }
   });
 
   test('new stat upgrades stack and improve their respective stats', () {
@@ -179,6 +256,14 @@ void main() {
     final initialShotInterval = game.shotInterval;
     final initialProjectileSpeed = game.projectileSpeedMultiplier;
     final initialDamageMultiplier = game.damageMultiplier;
+
+    _chooseUpgradeUntil(game, UpgradeType.damage, 130, (game) {
+      return (game.damageMultiplier * 100).round();
+    });
+    expect(
+      game.damageMultiplier,
+      closeTo(initialDamageMultiplier * 1.3, 0.001),
+    );
 
     _chooseUpgradeUntil(game, UpgradeType.attackSpeed, 2, (game) {
       return game.attackSpeedLevel;
@@ -189,27 +274,151 @@ void main() {
       return game.projectileSpeedLevel;
     });
     expect(game.projectileSpeedMultiplier, greaterThan(initialProjectileSpeed));
-
-    _chooseUpgradeUntil(game, UpgradeType.damage, 130, (game) {
-      return (game.damageMultiplier * 100).round();
-    });
-    expect(
-      game.damageMultiplier,
-      closeTo(initialDamageMultiplier * 1.3, 0.001),
-    );
   });
 
   test('orbit damage scales with bolt-damage upgrades', () {
     final game = SurvivorGame(random: math.Random(19));
     final initialOrbDamage = game.orbitingBladeDamage;
 
-    expect(initialOrbDamage, 0.5);
+    expect(initialOrbDamage, 2);
     _chooseUpgradeUntil(game, UpgradeType.damage, 130, (game) {
       return (game.damageMultiplier * 100).round();
     });
 
     expect(game.damageMultiplier, closeTo(1.3, 0.001));
-    expect(game.orbitingBladeDamage, closeTo(0.65, 0.001));
+    expect(game.orbitingBladeDamage, closeTo(2.6, 0.001));
+  });
+
+  test('lifesteal upgrades increase by 1% and stop at 100%', () {
+    final game = SurvivorGame(random: math.Random(20), soundVolume: 0);
+    _chooseUpgradeUntil(game, UpgradeType.lifesteal, 1, (game) {
+      return game.lifestealLevel;
+    });
+    expect(game.lifestealFraction, closeTo(0.01, 0.0001));
+    for (var level = 2; level <= 100; level++) {
+      _chooseUpgradeUntil(game, UpgradeType.lifesteal, level, (game) {
+        return game.lifestealLevel;
+      });
+    }
+    expect(game.lifestealFraction, 1);
+    _openNextScoreChest(game);
+    expect(
+      game.upgradeOptions.any((option) => option.type == UpgradeType.lifesteal),
+      isFalse,
+    );
+    game.restart();
+    expect(game.lifestealFraction, 0);
+  });
+
+  test('bullet damage heals the player by the lifesteal percentage', () {
+    final game = SurvivorGame(random: math.Random(19), soundVolume: 0);
+    _chooseUpgradeUntil(game, UpgradeType.lifesteal, 1, (game) {
+      return game.lifestealLevel;
+    });
+    expect(game.tryDamagePlayer(50), isTrue);
+    game.update(SurvivorGame.hitStopDuration);
+    game.update(SurvivorGame.bossSpawnTime - 0.01);
+    game.update(0.01);
+    var sawBossHit = false;
+    for (var i = 0; i < 500 && !game.isGameOver && !sawBossHit; i++) {
+      final beforeBoss = game.bossHealth;
+      final beforeHealth = game.health;
+      game.update(0.05);
+      if (game.bossHealth < beforeBoss && game.bossHealth > 0) {
+        expect(
+          game.health - beforeHealth,
+          closeTo((beforeBoss - game.bossHealth) * 0.01, 0.0001),
+        );
+        sawBossHit = true;
+      }
+    }
+    expect(sawBossHit, isTrue);
+  });
+
+  test(
+    'burn builds from five bullet hits and deals their damage over time',
+    () {
+      final burn = BurnEffect();
+      for (var damage = 1; damage <= 4; damage++) {
+        burn.recordBulletHit(damage.toDouble(), 1);
+      }
+      expect(burn.isBurning, isFalse);
+      expect(burn.update(10), 0);
+      expect(burn.visibleDamageFraction(10, 20), 0);
+
+      burn.recordBulletHit(5, 1);
+      expect(burn.isBurning, isTrue);
+      expect(burn.visibleDamageFraction(20, 20), closeTo(0.75, 0.0001));
+      expect(burn.visibleDamageFraction(5, 20), closeTo(0.25, 0.0001));
+      expect(burn.update(2), closeTo(6, 0.0001));
+      expect(burn.visibleDamageFraction(20, 20), closeTo(0.45, 0.0001));
+      expect(burn.update(3), closeTo(9, 0.0001));
+      expect(burn.isBurning, isFalse);
+      expect(burn.visibleDamageFraction(20, 20), 0);
+      expect(burn.update(1), 0);
+    },
+  );
+
+  test('reignition adds scaled damage and refreshes the burn duration', () {
+    final burn = BurnEffect();
+    for (var i = 0; i < 5; i++) {
+      burn.recordBulletHit(2, 1);
+    }
+    expect(burn.update(2), closeTo(4, 0.0001));
+    for (var i = 0; i < 5; i++) {
+      burn.recordBulletHit(2, 1.2);
+    }
+
+    expect(burn.visibleDamageFraction(20, 20), closeTo(0.9, 0.0001));
+    expect(burn.update(2.5), closeTo(9, 0.0001));
+    expect(burn.isBurning, isTrue);
+    expect(burn.update(10), closeTo(9, 0.0001));
+    expect(burn.isBurning, isFalse);
+  });
+
+  test('burn upgrades stack without a cap and reset on restart', () {
+    final game = SurvivorGame(random: math.Random(19), soundVolume: 0);
+    _chooseUpgradeUntil(game, UpgradeType.burn, 4, (game) => game.burnLevel);
+    expect(game.burnDamageMultiplier, closeTo(1.6, 0.0001));
+    game.restart();
+    expect(game.burnLevel, 0);
+    expect(game.burnDamageMultiplier, 0);
+  });
+
+  test('bullet collisions ignite enemies after acquiring burn', () {
+    final game = SurvivorGame(random: math.Random(19), soundVolume: 0);
+    _chooseUpgradeUntil(game, UpgradeType.burn, 1, (game) => game.burnLevel);
+    game.update(SurvivorGame.bossSpawnTime - 0.01);
+    game.update(0.01);
+    for (
+      var i = 0;
+      i < 500 && game.burningEnemyCount == 0 && !game.isGameOver;
+      i++
+    ) {
+      if (game.isChoosingUpgrade) {
+        game.chooseUpgrade(game.upgradeOptions.first.type);
+      }
+      game.update(0.05);
+    }
+    expect(
+      game.burningEnemyCount,
+      greaterThan(0),
+      reason:
+          'boss health: ${game.bossHealth}, health: ${game.health}, '
+          'kills: ${game.kills}, elapsed: ${game.elapsed}',
+    );
+    expect(game.bossHealth, greaterThan(1));
+    expect(game.bossBurnDamageFraction, greaterThan(0));
+    game.damageBoss(game.bossHealth.ceil() - 1);
+    expect(
+      game.bossBurnDamageFraction,
+      closeTo(game.bossHealthFraction, 0.0001),
+    );
+    final score = game.score;
+    game.update(BurnEffect.duration);
+    expect(game.bossCount, 0);
+    expect(game.score, score + SurvivorGame.pointsPerKill);
+    expect(game.isChoosingUpgrade, isTrue);
   });
 
   test('score chest requirements rise by a small amount after each choice', () {
@@ -329,12 +538,12 @@ void main() {
     final game = SurvivorGame(random: math.Random(5));
 
     expect(game.tryDamagePlayer(1), isTrue);
-    expect(game.lives, SurvivorGame.startingLives - 1);
+    expect(game.health, SurvivorGame.startingHealth - 1);
     expect(game.hitStopRemaining, SurvivorGame.hitStopDuration);
     expect(game.damageFlashRemaining, SurvivorGame.damageFlashDuration);
     expect(game.isPlayerInvulnerable, isTrue);
     expect(game.tryDamagePlayer(1), isFalse);
-    expect(game.lives, SurvivorGame.startingLives - 1);
+    expect(game.health, SurvivorGame.startingHealth - 1);
 
     game.update(SurvivorGame.hitStopDuration);
     expect(game.elapsed, 0);
@@ -346,6 +555,32 @@ void main() {
     game.update(SurvivorGame.hitInvulnerabilityDuration);
     expect(game.isPlayerInvulnerable, isFalse);
     expect(game.damageFlashRemaining, 0);
+  });
+
+  test('pausing freezes gameplay and active-item timers until resumed', () {
+    final game = SurvivorGame(random: math.Random(1), soundVolume: 0);
+    _chooseUpgradeUntil(game, UpgradeType.stopwatch, 1, (game) {
+      return game.stopwatchLevel;
+    });
+    expect(game.activateActiveItem(), isTrue);
+    game.setMovement(Vector2(1, 0));
+    game.pauseGame();
+    final position = game.playerPosition;
+    final elapsed = game.elapsed;
+    game.update(5);
+    expect(game.playerPosition, position);
+    expect(game.elapsed, elapsed);
+    expect(game.stopwatchRemaining, SurvivorGame.stopwatchDuration);
+    expect(game.stopwatchCooldownRemaining, 20);
+    expect(game.tryDamagePlayer(1), isFalse);
+    expect(game.activateActiveItem(), isFalse);
+
+    game.resumeGame();
+    game.update(1);
+    expect(game.elapsed, elapsed + 1);
+    expect(game.playerPosition.x, greaterThan(position.x));
+    expect(game.stopwatchRemaining, SurvivorGame.stopwatchDuration - 1);
+    expect(game.stopwatchCooldownRemaining, 19);
   });
 
   test('taking damage boosts movement by 50% for half a second', () {
@@ -395,11 +630,11 @@ void main() {
   });
 
   test(
-    'rewarded continue restores one life and grants ten seconds of safety',
+    'rewarded continue restores half health and grants ten seconds of safety',
     () {
       final game = SurvivorGame(random: math.Random(17));
 
-      expect(game.tryDamagePlayer(SurvivorGame.startingLives), isTrue);
+      expect(game.tryDamagePlayer(SurvivorGame.startingHealth), isTrue);
       game.update(SurvivorGame.hitStopDuration);
       game.update(0);
       expect(game.isGameOver, isTrue);
@@ -407,7 +642,7 @@ void main() {
 
       expect(game.continueAfterRewardedAd(), isTrue);
       expect(game.isGameOver, isFalse);
-      expect(game.lives, 1);
+      expect(game.health, game.maxHealth / 2);
       expect(game.hitInvulnerabilityRemaining, 10);
       expect(game.isPlayerInvulnerable, isTrue);
       expect(game.canContinueAfterRewardedAd, isFalse);
@@ -447,13 +682,26 @@ void main() {
         expect(game.canActivateActiveItem, isTrue);
         expect(game.activateActiveItem(), isTrue);
         expect(game.stopwatchRemaining, SurvivorGame.stopwatchDuration);
-        expect(game.stopwatchCooldownRemaining, SurvivorGame.stopwatchCooldown);
+        expect(game.stopwatchCooldownRemaining, 20);
       }
       expect(game.enemyTimeScale, closeTo([1, 0.5, 0.25, 0][level], 0.001));
     }
 
     expect(game.activateActiveItem(), isFalse);
     expect(game.stopwatchLevel, 3);
+  });
+
+  test('stopwatch can be activated again after 20 seconds', () {
+    final game = SurvivorGame(random: math.Random(1), soundVolume: 0);
+    _chooseUpgradeUntil(game, UpgradeType.stopwatch, 1, (game) {
+      return game.stopwatchLevel;
+    });
+    expect(game.activateActiveItem(), isTrue);
+    game.update(19.9);
+    expect(game.canActivateStopwatch, isFalse);
+    game.update(0.11);
+    expect(game.canActivateStopwatch, isTrue);
+    expect(game.activateActiveItem(), isTrue);
   });
 
   test(
@@ -496,18 +744,48 @@ void main() {
     },
   );
 
-  test('extra life chest increases both current and maximum lives', () {
+  test('dash travels the same screen distance in every movement direction', () {
+    for (final direction in [
+      Vector2(1, 0),
+      Vector2(-1, 0),
+      Vector2(0, 1),
+      Vector2(0, -1),
+      Vector2(1, 1)..normalize(),
+      Vector2(1, -1)..normalize(),
+      Vector2(-1, 1)..normalize(),
+      Vector2(-1, -1)..normalize(),
+    ]) {
+      final game = SurvivorGame(random: math.Random(2), soundVolume: 0);
+      _chooseUpgradeUntil(game, UpgradeType.dashBoots, 1, (game) {
+        return game.dashBootsLevel;
+      });
+      game.setMovement(SurvivorGame.worldMovementFromScreen(direction));
+      game.setMovement(Vector2.zero());
+      final start = game.playerPosition;
+      expect(game.activateActiveItem(), isTrue);
+      game.update(SurvivorGame.dashDuration);
+      final displacement = game.playerPosition - start;
+      final screenDisplacement = Vector2(
+        (displacement.x - displacement.y) * 0.72,
+        (displacement.x + displacement.y) * 0.36,
+      );
+      expect(screenDisplacement.x, closeTo(direction.x * 150, 0.001));
+      expect(screenDisplacement.y, closeTo(direction.y * 150, 0.001));
+    }
+  });
+
+  test('vitality increases maximum health by 25% and restores that amount', () {
     final game = SurvivorGame(random: math.Random(3));
 
-    expect(game.lives, SurvivorGame.startingLives);
-    expect(game.maxLives, SurvivorGame.startingLives);
+    expect(game.tryDamagePlayer(20), isTrue);
+    game.update(SurvivorGame.hitStopDuration);
 
-    _chooseUpgradeUntil(game, UpgradeType.maxLives, 1, (game) {
-      return game.maxLives - SurvivorGame.startingLives;
+    _chooseUpgradeUntil(game, UpgradeType.maxHealth, 1, (game) {
+      return game.maxHealth > SurvivorGame.startingHealth ? 1 : 0;
     });
 
-    expect(game.maxLives, SurvivorGame.startingLives + 1);
-    expect(game.lives, SurvivorGame.startingLives + 1);
+    expect(game.maxHealth, 125);
+    expect(game.health, 105);
   });
 
   test('bosses appear every minute and killing one opens an upgrade chest', () {
@@ -553,7 +831,21 @@ void main() {
     expect(game.bossCount, 2);
     expect(game.enemyHealthMultiplier, closeTo(1.75, 0.001));
   });
+}
 
+class _FixedRandom implements math.Random {
+  _FixedRandom(this.value);
+
+  final double value;
+
+  @override
+  bool nextBool() => value >= 0.5;
+
+  @override
+  double nextDouble() => value;
+
+  @override
+  int nextInt(int max) => (value * max).floor();
 }
 
 void _chooseUpgradeUntil(

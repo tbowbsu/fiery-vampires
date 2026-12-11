@@ -195,7 +195,8 @@ class SurvivalScreen extends StatefulWidget {
   State<SurvivalScreen> createState() => _SurvivalScreenState();
 }
 
-class _SurvivalScreenState extends State<SurvivalScreen> {
+class _SurvivalScreenState extends State<SurvivalScreen>
+    with WidgetsBindingObserver {
   final HighScoreStore _highScoreStore = HighScoreStore();
   final Set<LogicalKeyboardKey> _pressedKeys = {};
   final FocusNode _focusNode = FocusNode(debugLabel: 'survival-screen');
@@ -214,6 +215,11 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      _pauseGame();
+    }
     unawaited(_loadHighScore());
     _hudTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       if (!mounted) return;
@@ -231,12 +237,13 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
     _formatTime(_game.elapsed),
     _game.score,
     _game.kills,
-    _game.lives,
-    _game.maxLives,
+    _game.health,
+    _game.maxHealth,
     _game.isGameOver,
     _game.isChoosingUpgrade,
     _game.isBossAlive,
-    (_game.bossHealthFraction * 100).round(),
+    _game.bossHealthFraction,
+    _game.bossBurnDamageFraction,
     _game.equippedActiveItem,
     _game.stopwatchLevel,
     _game.dashBootsLevel,
@@ -263,12 +270,23 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hudTimer?.cancel();
     _focusNode.dispose();
     super.dispose();
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_game.isPaused) {
+        _resumeGame();
+      } else if (!_game.isGameOver) {
+        _pauseGame();
+      }
+      return KeyEventResult.handled;
+    }
+    if (_game.isPaused) return KeyEventResult.handled;
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
       _pressedKeys.add(event.logicalKey);
     } else if (event is KeyUpEvent) {
@@ -314,8 +332,36 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
       key == LogicalKeyboardKey.keyS || key == LogicalKeyboardKey.arrowDown;
 
   void _onJoystickChanged(Vector2 direction) {
+    if (_game.isPaused) return;
     _touchDirection = direction;
     _syncMovement();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && !_game.isGameOver) {
+      _pauseGame();
+    }
+  }
+
+  void _pauseGame() {
+    if (_game.isPaused) return;
+    _pressedKeys.clear();
+    _touchDirection = Vector2.zero();
+    _game.setMovement(Vector2.zero());
+    _game.pauseGame();
+    setState(() {});
+  }
+
+  void _resumeGame() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!_game.isPaused ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      return;
+    }
+    _game.resumeGame();
+    setState(() {});
+    _focusNode.requestFocus();
   }
 
   @override
@@ -360,6 +406,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                             else
                               _JoystickPad(
                                 key: const ValueKey('movement-joystick'),
+                                enabled: !_game.isPaused,
                                 onChanged: _onJoystickChanged,
                               ),
                             const Spacer(),
@@ -368,6 +415,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                             if (widget.settings.joystickOnRight)
                               _JoystickPad(
                                 key: const ValueKey('movement-joystick'),
+                                enabled: !_game.isPaused,
                                 onChanged: _onJoystickChanged,
                               )
                             else
@@ -408,6 +456,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                 child: Center(
                   child: _BossHealthBar(
                     healthFraction: _game.bossHealthFraction,
+                    burnDamageFraction: _game.bossBurnDamageFraction,
                   ),
                 ),
               ),
@@ -423,6 +472,11 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                     : null,
                 onContinue: () {
                   if (_game.continueAfterRewardedAd()) {
+                    final lifecycle = WidgetsBinding.instance.lifecycleState;
+                    if (lifecycle != null &&
+                        lifecycle != AppLifecycleState.resumed) {
+                      _pauseGame();
+                    }
                     setState(() {});
                     _focusNode.requestFocus();
                   }
@@ -433,6 +487,13 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
                   setState(() {});
                   _focusNode.requestFocus();
                 },
+                onMainMenu: Navigator.of(context).canPop()
+                    ? () => Navigator.of(context).pop()
+                    : null,
+              ),
+            if (_game.isPaused)
+              _PauseOverlay(
+                onResume: _resumeGame,
                 onMainMenu: Navigator.of(context).canPop()
                     ? () => Navigator.of(context).pop()
                     : null,
@@ -463,35 +524,49 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
             size: 25,
           ),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'NIGHTFALL',
-              style: TextStyle(
-                color: Color(0xFFF3E7CE),
-                fontSize: 18,
-                letterSpacing: 4,
-                fontWeight: FontWeight.w800,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'NIGHTFALL',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Color(0xFFF3E7CE),
+                  fontSize: 18,
+                  letterSpacing: 4,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              'THE HOLLOW WOODS',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.53),
-                fontSize: 9,
-                letterSpacing: 2,
+              const SizedBox(height: 3),
+              Text(
+                'THE HOLLOW WOODS',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.53),
+                  fontSize: 9,
+                  letterSpacing: 2,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 8),
         _headerStat('TIME', _formatTime(_game.elapsed)),
-        const SizedBox(width: 24),
+        const SizedBox(width: 8),
         _headerStat('SCORE', '${_game.score}'),
-        const SizedBox(width: 20),
+        const SizedBox(width: 8),
         _headerStat('SOULS', '${_game.kills}'),
+        const SizedBox(width: 4),
+        IconButton(
+          onPressed: _game.isGameOver ? null : _pauseGame,
+          tooltip: 'Pause game',
+          icon: const Icon(Icons.pause, color: Color(0xFFE7B85C)),
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          padding: EdgeInsets.zero,
+        ),
       ],
     );
   }
@@ -529,7 +604,7 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            'LIVES  ${_game.lives}/${_game.maxLives}',
+            'HEALTH  ${_game.health.toStringAsFixed(0)}/${_game.maxHealth.toStringAsFixed(0)}',
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.65),
               fontSize: 9,
@@ -537,19 +612,15 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
             ),
           ),
           const SizedBox(height: 7),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 2,
-            children: [
-              for (var index = 0; index < _game.maxLives; index++)
-                Icon(
-                  index < _game.lives ? Icons.favorite : Icons.favorite_border,
-                  color: index < _game.lives
-                      ? const Color(0xFFE16A67)
-                      : Colors.white.withValues(alpha: 0.3),
-                  size: 20,
-                ),
-            ],
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+              key: const ValueKey('player-health'),
+              value: _game.health / _game.maxHealth,
+              minHeight: 8,
+              backgroundColor: Colors.white.withValues(alpha: 0.12),
+              color: const Color(0xFFE16A67),
+            ),
           ),
           const SizedBox(height: 7),
           Text(
@@ -648,10 +719,59 @@ class _SurvivalScreenState extends State<SurvivalScreen> {
   }
 }
 
+class _PauseOverlay extends StatelessWidget {
+  const _PauseOverlay({required this.onResume, required this.onMainMenu});
+
+  final VoidCallback onResume;
+  final VoidCallback? onMainMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xD90C120F),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1A2420),
+            border: Border.all(color: const Color(0xFFE7B85C), width: 2),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'PAUSED',
+                style: TextStyle(
+                  color: Color(0xFFF3E7CE),
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2.5,
+                ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(onPressed: onResume, child: const Text('RESUME')),
+              if (onMainMenu != null)
+                TextButton(
+                  onPressed: onMainMenu,
+                  child: const Text('MAIN MENU'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BossHealthBar extends StatelessWidget {
-  const _BossHealthBar({required this.healthFraction});
+  const _BossHealthBar({
+    required this.healthFraction,
+    required this.burnDamageFraction,
+  });
 
   final double healthFraction;
+  final double burnDamageFraction;
 
   @override
   Widget build(BuildContext context) {
@@ -677,11 +797,33 @@ class _BossHealthBar extends StatelessWidget {
           const SizedBox(height: 6),
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: healthFraction,
-              minHeight: 8,
-              backgroundColor: Colors.white.withValues(alpha: 0.12),
-              color: const Color(0xFFD9545E),
+            child: LayoutBuilder(
+              builder: (context, constraints) => SizedBox(
+                height: 8,
+                child: Stack(
+                  children: [
+                    LinearProgressIndicator(
+                      value: healthFraction,
+                      minHeight: 8,
+                      backgroundColor: Colors.white.withValues(alpha: 0.12),
+                      color: const Color(0xFFD9545E),
+                    ),
+                    if (burnDamageFraction > 0)
+                      Positioned(
+                        left:
+                            constraints.maxWidth *
+                            (healthFraction - burnDamageFraction),
+                        width: constraints.maxWidth * burnDamageFraction,
+                        top: 0,
+                        bottom: 0,
+                        child: const ColoredBox(
+                          key: ValueKey('boss-burn-damage'),
+                          color: Colors.white,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -769,125 +911,125 @@ class _GameOverOverlayState extends State<GameOverOverlay> {
     return PopScope(
       canPop: !_isWatchingAd,
       child: ColoredBox(
-      color: const Color(0xC9101714),
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1A2420),
-                border: Border.all(color: const Color(0xFF9A5A4A), width: 2),
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x88000000),
-                    blurRadius: 32,
-                    offset: Offset(0, 12),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.nightlight_round,
-                    color: Color(0xFFE7B85C),
-                    size: 34,
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'THE NIGHT CLAIMS YOU',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Color(0xFFF3E7CE),
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 2,
+        color: const Color(0xC9101714),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1A2420),
+                  border: Border.all(color: const Color(0xFF9A5A4A), width: 2),
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x88000000),
+                      blurRadius: 32,
+                      offset: Offset(0, 12),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Survived ${widget.elapsed}  ·  ${widget.kills} souls',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.7),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.nightlight_round,
+                      color: Color(0xFFE7B85C),
+                      size: 34,
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _ScoreResult(label: 'SCORE', value: widget.score),
-                      const SizedBox(width: 36),
-                      _ScoreResult(
-                        label: 'HIGH SCORE',
-                        value: widget.highScore,
+                    const SizedBox(height: 10),
+                    const Text(
+                      'THE NIGHT CLAIMS YOU',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Color(0xFFF3E7CE),
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 2,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  if (widget.onWatchAdToContinue != null)
-                    const Text('ANDROID TEST AD'),
-                  FilledButton.icon(
-                    onPressed:
-                        _isWatchingAd ||
-                            !widget.canContinueAfterRewardedAd ||
-                            widget.onWatchAdToContinue == null
-                        ? null
-                        : _watchAdToContinue,
-                    icon: _isWatchingAd
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.play_circle_outline),
-                    label: Text(
-                      _isWatchingAd
-                          ? 'LOADING OR WATCHING TEST AD…'
-                          : 'WATCH TEST AD TO CONTINUE',
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _adStatusMessage ??
-                        (!widget.canContinueAfterRewardedAd
-                            ? 'YOUR REWARDED CONTINUE HAS BEEN USED'
-                            : widget.onWatchAdToContinue == null
-                            ? 'TEST ADS ARE AVAILABLE ON ANDROID ONLY'
-                            : 'RETURN WITH ONE LIFE AND 10 SECONDS OF PROTECTION'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.55),
-                      fontSize: 10,
-                      letterSpacing: 0.6,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _isWatchingAd ? null : widget.onRestart,
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 8,
+                    const SizedBox(height: 8),
+                    Text(
+                      'Survived ${widget.elapsed}  ·  ${widget.kills} souls',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.7),
                       ),
-                      child: Text('RISE AGAIN'),
                     ),
-                  ),
-                  if (widget.onMainMenu != null)
-                    TextButton(
-                      onPressed: _isWatchingAd ? null : widget.onMainMenu,
-                      child: const Text('MAIN MENU'),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _ScoreResult(label: 'SCORE', value: widget.score),
+                        const SizedBox(width: 36),
+                        _ScoreResult(
+                          label: 'HIGH SCORE',
+                          value: widget.highScore,
+                        ),
+                      ],
                     ),
-                ],
+                    const SizedBox(height: 20),
+                    if (widget.onWatchAdToContinue != null)
+                      const Text('ANDROID TEST AD'),
+                    FilledButton.icon(
+                      onPressed:
+                          _isWatchingAd ||
+                              !widget.canContinueAfterRewardedAd ||
+                              widget.onWatchAdToContinue == null
+                          ? null
+                          : _watchAdToContinue,
+                      icon: _isWatchingAd
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.play_circle_outline),
+                      label: Text(
+                        _isWatchingAd
+                            ? 'LOADING OR WATCHING TEST AD…'
+                            : 'WATCH TEST AD TO CONTINUE',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _adStatusMessage ??
+                          (!widget.canContinueAfterRewardedAd
+                              ? 'YOUR REWARDED CONTINUE HAS BEEN USED'
+                              : widget.onWatchAdToContinue == null
+                              ? 'TEST ADS ARE AVAILABLE ON ANDROID ONLY'
+                              : 'RETURN WITH HALF HEALTH AND 10 SECONDS OF PROTECTION'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.55),
+                        fontSize: 10,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _isWatchingAd ? null : widget.onRestart,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 8,
+                        ),
+                        child: Text('RISE AGAIN'),
+                      ),
+                    ),
+                    if (widget.onMainMenu != null)
+                      TextButton(
+                        onPressed: _isWatchingAd ? null : widget.onMainMenu,
+                        child: const Text('MAIN MENU'),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1071,9 +1213,10 @@ class _ScoreResult extends StatelessWidget {
 }
 
 class _JoystickPad extends StatefulWidget {
-  const _JoystickPad({required this.onChanged, super.key});
+  const _JoystickPad({required this.onChanged, this.enabled = true, super.key});
 
   final ValueChanged<Vector2> onChanged;
+  final bool enabled;
 
   @override
   State<_JoystickPad> createState() => _JoystickPadState();
@@ -1083,7 +1226,14 @@ class _JoystickPadState extends State<_JoystickPad> {
   Offset _knob = Offset.zero;
   static const double _radius = 45;
 
+  @override
+  void didUpdateWidget(covariant _JoystickPad oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) _knob = Offset.zero;
+  }
+
   void _update(Offset position) {
+    if (!widget.enabled) return;
     var delta = position - const Offset(58, 58);
     if (delta.distance > _radius) {
       delta = Offset.fromDirection(delta.direction, _radius);

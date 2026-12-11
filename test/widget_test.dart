@@ -45,6 +45,13 @@ void main() {
         .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
         .game;
     expect(secondGame, isNot(same(firstGame)));
+
+    await tester.tap(find.byTooltip('Pause game'));
+    await tester.pump();
+    await tester.tap(find.text('MAIN MENU'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('START GAME'), findsOneWidget);
   });
 
   testWidgets('persists settings and applies them to new games', (
@@ -133,7 +140,20 @@ void main() {
     expect(find.text('THE HOLLOW WOODS'), findsOneWidget);
     expect(find.text('WASD / ARROWS TO MOVE'), findsOneWidget);
     expect(find.text('FIND IN CHEST'), findsOneWidget);
-    expect(find.byIcon(Icons.favorite), findsNWidgets(3));
+    expect(find.byKey(const ValueKey('player-health')), findsOneWidget);
+    final game = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game!;
+    expect(game.tryDamagePlayer(50), isTrue);
+    await tester.pump(const Duration(milliseconds: 121));
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(
+            find.byKey(const ValueKey('player-health')),
+          )
+          .value,
+      0.5,
+    );
   });
 
   testWidgets('keeps keyboard focus on the survival screen for movement', (
@@ -145,6 +165,92 @@ void main() {
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'survival-screen');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+  });
+
+  testWidgets('Escape pauses and resumes the game', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: SurvivalScreen()));
+    await tester.pump();
+    final game = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game!;
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(game.isPaused, isTrue);
+    expect(find.text('PAUSED'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(game.isPaused, isFalse);
+    expect(find.text('PAUSED'), findsNothing);
+  });
+
+  testWidgets('pause menu freezes the run and clears held movement', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: SurvivalScreen()));
+    await tester.pump();
+    final game = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game!;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyW);
+    await tester.tap(find.byTooltip('Pause game'));
+    await tester.pump();
+    expect(find.text('PAUSED'), findsOneWidget);
+    expect(game.isPaused, isTrue);
+    final position = game.playerPosition;
+    final elapsed = game.elapsed;
+    game.update(5);
+    expect(game.elapsed, elapsed);
+    expect(game.playerPosition, position);
+
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyW);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(game.isPaused, isFalse);
+    expect(find.text('PAUSED'), findsNothing);
+    game.update(0.1);
+    expect(game.playerPosition, position);
+  });
+
+  testWidgets('backgrounding pauses until the player manually resumes', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    addTearDown(() {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    await tester.pumpWidget(const MaterialApp(home: SurvivalScreen()));
+    await tester.pump();
+    final game = tester
+        .widget<GameWidget<SurvivorGame>>(find.byType(GameWidget<SurvivorGame>))
+        .game!;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(game.isPaused, isTrue);
+    expect(find.text('PAUSED'), findsOneWidget);
+    final elapsed = game.elapsed;
+    game.update(30);
+    expect(game.elapsed, elapsed);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(game.isPaused, isTrue);
+    expect(game.paused, isTrue);
+    await tester.tap(find.text('RESUME'));
+    await tester.pump();
+    expect(game.isPaused, isFalse);
+    expect(game.paused, isFalse);
+    game.update(0.1);
+    expect(game.elapsed, greaterThan(elapsed));
   });
 
   testWidgets('awards a continue after a rewarded test ad', (tester) async {

@@ -14,10 +14,12 @@ enum UpgradeType {
   bulletSize,
   criticalDamage,
   sonicFan,
+  burn,
+  lifesteal,
   orbitingBlades,
   stopwatch,
   dashBoots,
-  maxLives,
+  maxHealth,
 }
 
 enum ActiveItem { stopwatch, dashBoots }
@@ -39,10 +41,14 @@ class SurvivorGame extends FlameGame {
     : _random = random ?? math.Random();
 
   static const int pointsPerKill = 100;
+  static const int pointsPerBruteKill = 250;
   static const int upgradeScoreInterval = 2500;
   static const int chestScoreRequirementIncrease = 250;
-  static const int startingLives = 3;
-  static const double lifeDropChance = 0.01;
+  static const double startingHealth = 100;
+  static const double commonContactDamage = startingHealth / 3;
+  static const double maxHealthUpgradeFraction = 0.25;
+  static const double lifePickupHealFraction = 0.5;
+  static const double lifeDropChance = 0.02;
   static const double contactDamageCooldown = 1;
   static const double hitStopDuration = 0.12;
   static const double hitInvulnerabilityDuration = 0.5;
@@ -60,9 +66,10 @@ class SurvivorGame extends FlameGame {
   static const double maxBulletSizeMultiplier = 5;
   static const double bulletSizeUpgradeStep = 0.3;
   static const double criticalDamageUpgradeStep = 0.2;
-  static const double orbitDamage = 0.5;
+  static const double orbitDamage = 2;
   static const double bulletDamageUpgradeStep = 0.3;
   static const double projectileSpeedUpgradeStep = 0.3;
+  static const double burnDamageUpgradeStep = 0.2;
   static const int sonicFanStartingProjectiles = 3;
   static const double sonicFanSpreadAngle = math.pi / 4;
   static const double weakEnemySpawnMinimumDistance = 300;
@@ -74,7 +81,7 @@ class SurvivorGame extends FlameGame {
   static const double projectileLifetime = 2;
   static const double bossProjectileInterval = 2;
   static const double bossProjectileSpeed = 95;
-  static const int bossProjectileDamage = 1;
+  static const double bossProjectileDamage = commonContactDamage;
   static const double arenaHalfExtent = 1080;
   static const double initialEnemySpawnInterval = 1.65;
   static const double minimumEnemySpawnInterval = 0.3;
@@ -93,7 +100,7 @@ class SurvivorGame extends FlameGame {
   static const double orbitRadius = 82;
   static const double orbitOrbRadius = 15;
   static const double stopwatchDuration = 8;
-  static const double stopwatchCooldown = 30;
+  static const double stopwatchCooldown = 20;
   static const double dashDuration = 0.3;
   static const double dashInvulnerabilityDuration = 0.3;
   static const double dashStartingDistance = 150;
@@ -133,8 +140,8 @@ class SurvivorGame extends FlameGame {
   double _dashCooldownRemaining = 0;
   int _kills = 0;
   int _score = 0;
-  int _lives = startingLives;
-  int _maxLives = startingLives;
+  double _health = startingHealth;
+  double _maxHealth = startingHealth;
   int _nextUpgradeScore = upgradeScoreInterval;
   int _upgradeScoreRequirement = upgradeScoreInterval;
   double _damageMultiplier = 1;
@@ -145,6 +152,8 @@ class SurvivorGame extends FlameGame {
   int _projectileSpeedLevel = 0;
   int _bulletSizeLevel = 0;
   int _sonicFanLevel = 0;
+  int _burnLevel = 0;
+  int _lifestealLevel = 0;
   bool _scoreChestPending = false;
   bool _rewardedContinueUsed = false;
   Vector2 _lastMovement = Vector2(1, 0);
@@ -152,6 +161,7 @@ class SurvivorGame extends FlameGame {
   ActiveItem? _equippedActiveItem;
   bool _dashInvulnerableThisFrame = false;
   bool _gameOver = false;
+  bool _isPaused = false;
 
   void _playSound(GameSound sound, {required double volume}) {
     if (soundVolume > 0) {
@@ -165,10 +175,10 @@ class SurvivorGame extends FlameGame {
   int get upgradeScoreRequirement => _upgradeScoreRequirement;
   double get enemySpawnInterval => math.max(
     minimumEnemySpawnInterval,
-    initialEnemySpawnInterval / (1 + _elapsed / 60),
+    initialEnemySpawnInterval / enemyHealthMultiplier,
   );
-  int get lives => _lives;
-  int get maxLives => _maxLives;
+  double get health => _health;
+  double get maxHealth => _maxHealth;
   Vector2 get playerPosition => Vector2(_playerPosition.x, _playerPosition.y);
   int get bruteCount => _enemies.where((enemy) => enemy.isBrute).length;
   double? get nearestWeakEnemyDistance {
@@ -195,6 +205,13 @@ class SurvivorGame extends FlameGame {
     return boss == null ? 0 : boss.health / boss.maxHealth;
   }
 
+  double get bossBurnDamageFraction {
+    final boss = _enemies.where((enemy) => enemy.isBoss).firstOrNull;
+    return boss == null
+        ? 0
+        : boss.burn.visibleDamageFraction(boss.health, boss.maxHealth);
+  }
+
   int get kills => _kills;
   int get score => _score;
   double get damageMultiplier => _damageMultiplier;
@@ -204,6 +221,13 @@ class SurvivorGame extends FlameGame {
   double get bulletSizeMultiplier => _bulletSizeMultiplier;
   int get bulletSizeLevel => _bulletSizeLevel;
   int get sonicFanLevel => _sonicFanLevel;
+  int get burnLevel => _burnLevel;
+  int get lifestealLevel => _lifestealLevel;
+  double get lifestealFraction => _lifestealLevel / 100;
+  double get burnDamageMultiplier =>
+      _burnLevel == 0 ? 0 : 1 + (_burnLevel - 1) * burnDamageUpgradeStep;
+  int get burningEnemyCount =>
+      _enemies.where((enemy) => enemy.burn.isBurning).length;
   int get sonicFanProjectileCount => _sonicFanLevel == 0
       ? 0
       : sonicFanStartingProjectiles + _sonicFanLevel - 1;
@@ -244,6 +268,7 @@ class SurvivorGame extends FlameGame {
       _stopwatchLevel > 0 &&
       !isStopwatchActive &&
       _stopwatchCooldownRemaining <= 0 &&
+      !_isPaused &&
       !_gameOver &&
       !isChoosingUpgrade;
   bool get canActivateDashBoots =>
@@ -251,6 +276,7 @@ class SurvivorGame extends FlameGame {
       _dashBootsLevel > 0 &&
       !isDashActive &&
       _dashCooldownRemaining <= 0 &&
+      !_isPaused &&
       !_gameOver &&
       !isChoosingUpgrade;
   bool get canActivateActiveItem =>
@@ -266,6 +292,17 @@ class SurvivorGame extends FlameGame {
   List<UpgradeOption> get upgradeOptions =>
       List<UpgradeOption>.unmodifiable(_upgradeOptions);
   bool get isGameOver => _gameOver;
+  bool get isPaused => _isPaused;
+
+  void pauseGame() {
+    _isPaused = true;
+    pauseEngine();
+  }
+
+  void resumeGame() {
+    _isPaused = false;
+    resumeEngine();
+  }
 
   void setMovement(Vector2 movement) {
     _movement = movement;
@@ -292,13 +329,13 @@ class SurvivorGame extends FlameGame {
     _score += points;
   }
 
-  bool tryDamagePlayer(int damage) {
-    if (damage <= 0) {
+  bool tryDamagePlayer(double damage) {
+    if (!damage.isFinite || damage <= 0) {
       throw ArgumentError.value(damage, 'damage', 'Must be greater than zero.');
     }
-    if (_gameOver || isPlayerInvulnerable) return false;
+    if (_isPaused || _gameOver || isPlayerInvulnerable) return false;
 
-    _lives = math.max(0, _lives - damage);
+    _health = math.max(0, _health - damage);
     _hitStopRemaining = hitStopDuration;
     _damageSpeedBoostRemaining = damageSpeedBoostDuration;
     _damageFlashRemaining = damageFlashDuration;
@@ -321,7 +358,7 @@ class SurvivorGame extends FlameGame {
   bool continueAfterRewardedAd() {
     if (!canContinueAfterRewardedAd) return false;
 
-    _lives = 1;
+    _health = _maxHealth * 0.5;
     _gameOver = false;
     _rewardedContinueUsed = true;
     _hitStopRemaining = 0;
@@ -337,7 +374,9 @@ class SurvivorGame extends FlameGame {
       return true;
     }
     if (canActivateDashBoots) {
-      _dashDirection = Vector2(_lastMovement.x, _lastMovement.y);
+      final screenDirection = _worldDirectionToScreen(_lastMovement)
+        ..normalize();
+      _dashDirection = worldOffsetFromScreen(screenDirection);
       _dashRemaining = dashDuration;
       _dashInvulnerabilityRemaining = dashInvulnerabilityDuration;
       _dashCooldownRemaining = dashCooldownDuration;
@@ -349,6 +388,7 @@ class SurvivorGame extends FlameGame {
 
   @override
   void update(double dt) {
+    if (_isPaused) return;
     super.update(dt);
     _damageFlashRemaining = math.max(0, _damageFlashRemaining - dt);
     for (final effect in _criticalHitEffects) {
@@ -402,6 +442,8 @@ class SurvivorGame extends FlameGame {
     }
     _playerPosition = _clampToArena(_playerPosition);
     _updateLifePickups(dt);
+    _updateBurns(dt);
+    if (isChoosingUpgrade) return;
 
     while (_elapsed >= _nextBossSpawnTime) {
       _spawnBoss(_nextBossSpawnTime);
@@ -432,8 +474,8 @@ class SurvivorGame extends FlameGame {
 
     _updateEnemies(dt, worldTimeScale);
 
-    if (_lives <= 0) {
-      _lives = 0;
+    if (_health <= 0) {
+      _health = 0;
       _gameOver = true;
       _movement = Vector2.zero();
       onGameOver?.call(_score);
@@ -464,7 +506,8 @@ class SurvivorGame extends FlameGame {
             (isBrute ? bruteStartingHealth : enemyStartingHealth) *
             enemyHealthMultiplier,
         isBrute: isBrute,
-        contactDamage: isBrute ? 2 : 1,
+        contactDamage:
+            commonContactDamage * (isBrute ? 2 : 1) * enemyHealthMultiplier,
       ),
     );
   }
@@ -485,7 +528,10 @@ class SurvivorGame extends FlameGame {
         speed: bossSpeed,
         health: bossStartingHealth * _healthMultiplierAt(elapsedAtSpawn),
         isBoss: true,
-        contactDamage: 2,
+        contactDamage:
+            commonContactDamage * 2 * _healthMultiplierAt(elapsedAtSpawn),
+        projectileDamage:
+            bossProjectileDamage * _healthMultiplierAt(elapsedAtSpawn),
         projectileTimer: bossProjectileInterval,
       ),
     );
@@ -605,10 +651,19 @@ class SurvivorGame extends FlameGame {
       bullet.life -= dt;
       final hitRadius = 21 + (bullet.sizeMultiplier - 1) * 4.5;
       for (final enemy in _enemies) {
+        if (enemy.health <= 0) continue;
         if ((enemy.position - bullet.position).length2 <
             hitRadius * hitRadius) {
           if (!bullet.registerHit(enemy)) continue;
+          final damageDealt = math.min(enemy.health, bullet.damage);
           enemy.health -= bullet.damage;
+          _health = math.min(
+            _maxHealth,
+            _health + damageDealt * lifestealFraction,
+          );
+          if (_burnLevel > 0) {
+            enemy.burn.recordBulletHit(bullet.damage, burnDamageMultiplier);
+          }
           if (bullet.isCritical) {
             _criticalHitEffects.add(
               _CriticalHitEffect(
@@ -621,6 +676,13 @@ class SurvivorGame extends FlameGame {
     }
     _bullets.removeWhere((bullet) => bullet.life <= 0);
 
+    _awardDefeatedEnemies();
+  }
+
+  void _updateBurns(double dt) {
+    for (final enemy in _enemies) {
+      enemy.health -= enemy.burn.update(dt);
+    }
     _awardDefeatedEnemies();
   }
 
@@ -668,13 +730,13 @@ class SurvivorGame extends FlameGame {
   void _awardDefeatedEnemies() {
     final defeated = _enemies.where((enemy) => enemy.health <= 0).toList();
     _kills += defeated.length;
-    awardPoints(defeated.length * pointsPerKill);
     for (final enemy in defeated) {
+      awardPoints(enemy.isBrute ? pointsPerBruteKill : pointsPerKill);
       if (enemy.isBoss) {
         _scoreChestPending = false;
         _upgradeOptions = _createUpgradeOptions();
       }
-      if (_lives < _maxLives && _random.nextDouble() < lifeDropChance) {
+      if (_health < _maxHealth && _random.nextDouble() < lifeDropChance) {
         _lifePickups.add(
           _LifePickup(position: Vector2(enemy.position.x, enemy.position.y)),
         );
@@ -686,10 +748,13 @@ class SurvivorGame extends FlameGame {
   void _updateLifePickups(double dt) {
     for (final pickup in _lifePickups) {
       pickup.remainingLifetime -= dt;
-      if (_lives < _maxLives &&
+      if (_health < _maxHealth &&
           (pickup.position - _playerPosition).length2 <=
               initialLifePickupRange * initialLifePickupRange) {
-        _lives += 1;
+        _health = math.min(
+          _maxHealth,
+          _health + _maxHealth * lifePickupHealFraction,
+        );
         pickup.remainingLifetime = 0;
         _playSound(GameSound.lifePickup, volume: 0.7);
       }
@@ -746,16 +811,36 @@ class SurvivorGame extends FlameGame {
             : '+1 Sonic Wave\nCurrent: $sonicFanProjectileCount',
       ),
       UpgradeOption(
+        type: UpgradeType.burn,
+        title: _burnLevel == 0 ? 'KINDLING SHOTS' : 'BLAZING SHOTS',
+        description: _burnLevel == 0
+            ? 'Every 5 bullet hits ignite a foe, dealing 100% of those hits '
+                  'as damage over 5 seconds.'
+            : '+20% burn damage scaling\n'
+                  'Current: ${(burnDamageMultiplier * 100).round()}%',
+      ),
+      UpgradeOption(
         type: UpgradeType.orbitingBlades,
         title: _orbitingBlades == 0 ? 'VESPER ORBIT' : 'WIDER ORBIT',
         description: '+1 Orbiting Orb\nCurrent: $_orbitingBlades',
       ),
       UpgradeOption(
-        type: UpgradeType.maxLives,
-        title: 'EXTRA LIFE',
-        description: '+1 Maximum Life\nCurrent: $_maxLives',
+        type: UpgradeType.maxHealth,
+        title: 'VITALITY',
+        description:
+            '+25% Maximum Health; restores the added health.\n'
+            'Current: ${_maxHealth.toStringAsFixed(0)}',
       ),
     ]);
+    if (_lifestealLevel < 100) {
+      options.add(
+        UpgradeOption(
+          type: UpgradeType.lifesteal,
+          title: 'VAMPIRIC BOLTS',
+          description: '+1% bullet lifesteal\nCurrent: $_lifestealLevel%',
+        ),
+      );
+    }
     if (canUpgradeBulletSize) {
       final nextSize = math
           .min(
@@ -804,7 +889,7 @@ class SurvivorGame extends FlameGame {
           description: switch (_stopwatchLevel) {
             0 =>
               'Steal eight seconds from the hourglass: foes crawl at half '
-                  'speed. Activate with E; returns after 30 seconds.',
+                  'speed. Activate with E; returns after ${stopwatchCooldown.round()} seconds.',
             1 =>
               'Turn the hourglass again: foes crawl at a quarter speed for '
                   '8 seconds.',
@@ -872,6 +957,10 @@ class SurvivorGame extends FlameGame {
         _criticalDamageBonus += criticalDamageUpgradeStep;
       case UpgradeType.sonicFan:
         _sonicFanLevel += 1;
+      case UpgradeType.burn:
+        _burnLevel += 1;
+      case UpgradeType.lifesteal:
+        _lifestealLevel += 1;
       case UpgradeType.orbitingBlades:
         _orbitingBlades += 1;
       case UpgradeType.stopwatch:
@@ -880,9 +969,10 @@ class SurvivorGame extends FlameGame {
       case UpgradeType.dashBoots:
         _dashBootsLevel += 1;
         _equippedActiveItem = ActiveItem.dashBoots;
-      case UpgradeType.maxLives:
-        _maxLives += 1;
-        _lives += 1;
+      case UpgradeType.maxHealth:
+        final addedHealth = _maxHealth * maxHealthUpgradeFraction;
+        _maxHealth += addedHealth;
+        _health += addedHealth;
     }
     if (_scoreChestPending) {
       _nextUpgradeScore += _upgradeScoreRequirement;
@@ -908,7 +998,7 @@ class SurvivorGame extends FlameGame {
               _EnemyProjectile(
                 position: Vector2(enemy.position.x, enemy.position.y),
                 velocity: direction * bossProjectileSpeed,
-                damage: bossProjectileDamage,
+                damage: enemy.projectileDamage,
               ),
             );
             _playSound(GameSound.bossProjectile, volume: 0.4);
@@ -970,8 +1060,8 @@ class SurvivorGame extends FlameGame {
     _hitInvulnerabilityRemaining = 0;
     _elapsed = 0;
     _nextBossSpawnTime = bossSpawnTime;
-    _lives = startingLives;
-    _maxLives = startingLives;
+    _health = startingHealth;
+    _maxHealth = startingHealth;
     _criticalChance = 0;
     _criticalDamageBonus = 0;
     _moveSpeedMultiplier = 1;
@@ -995,6 +1085,8 @@ class SurvivorGame extends FlameGame {
     _projectileSpeedLevel = 0;
     _bulletSizeLevel = 0;
     _sonicFanLevel = 0;
+    _burnLevel = 0;
+    _lifestealLevel = 0;
     _scoreChestPending = false;
     _rewardedContinueUsed = false;
     _lastMovement = Vector2(1, 0);
@@ -1456,17 +1548,63 @@ class SurvivorGame extends FlameGame {
       Paint()..color = const Color(0xFF33252B),
     );
     if (healthFraction > 0) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
+      final filledRect = Rect.fromLTWH(
+        barRect.left,
+        barRect.top,
+        barRect.width * healthFraction,
+        barRect.height,
+      );
+      final filledBar = RRect.fromRectAndRadius(
+        filledRect,
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(filledBar, Paint()..color = healthColor);
+      final burnFraction = enemy.burn.visibleDamageFraction(
+        enemy.health,
+        enemy.maxHealth,
+      );
+      if (burnFraction > 0) {
+        canvas.save();
+        canvas.clipRRect(filledBar);
+        canvas.drawRect(
           Rect.fromLTWH(
-            barRect.left,
+            filledRect.right - barRect.width * burnFraction,
             barRect.top,
-            barRect.width * healthFraction,
+            barRect.width * burnFraction,
             barRect.height,
           ),
-          const Radius.circular(3),
-        ),
-        Paint()..color = healthColor,
+          Paint()..color = Colors.white,
+        );
+        canvas.restore();
+      }
+    }
+    if (enemy.burn.isBurning) {
+      final flame = Path()
+        ..moveTo(barRect.right + 8, barRect.top - 9)
+        ..quadraticBezierTo(
+          barRect.right + 1,
+          barRect.top - 2,
+          barRect.right + 5,
+          barRect.top + 2,
+        )
+        ..quadraticBezierTo(
+          barRect.right + 8,
+          barRect.top + 5,
+          barRect.right + 11,
+          barRect.top + 2,
+        )
+        ..quadraticBezierTo(
+          barRect.right + 14,
+          barRect.top - 2,
+          barRect.right + 8,
+          barRect.top - 9,
+        )
+        ..close();
+      canvas.drawPath(flame, Paint()..color = const Color(0xFFFF7A24));
+      canvas.drawCircle(
+        Offset(barRect.right + 8, barRect.top),
+        2,
+        Paint()..color = const Color(0xFFFFDC70),
       );
     }
   }
@@ -1479,7 +1617,8 @@ class _Enemy {
     required this.health,
     this.isBoss = false,
     this.isBrute = false,
-    this.contactDamage = 1,
+    required this.contactDamage,
+    this.projectileDamage = 0,
     this.projectileTimer = 0,
   }) : maxHealth = health;
 
@@ -1488,10 +1627,47 @@ class _Enemy {
   final bool isBoss;
   final bool isBrute;
   final double maxHealth;
-  final int contactDamage;
+  final double contactDamage;
+  final double projectileDamage;
   double health;
   double projectileTimer;
   double orbitHitCooldown = 0;
+  final BurnEffect burn = BurnEffect();
+}
+
+class BurnEffect {
+  static const int hitsToIgnite = 5;
+  static const double duration = 5;
+
+  int _hitCount = 0;
+  double _hitDamage = 0;
+  double _remainingDamage = 0;
+  double _remainingTime = 0;
+
+  bool get isBurning => _remainingTime > 0;
+
+  double visibleDamageFraction(double health, double maxHealth) =>
+      (math.min(_remainingDamage, health) / maxHealth).clamp(0.0, 1.0);
+
+  void recordBulletHit(double damage, double multiplier) {
+    _hitCount++;
+    _hitDamage += damage;
+    if (_hitCount == hitsToIgnite) {
+      _remainingDamage += _hitDamage * multiplier;
+      _remainingTime = duration;
+      _hitCount = 0;
+      _hitDamage = 0;
+    }
+  }
+
+  double update(double dt) {
+    if (!isBurning) return 0;
+    final elapsed = math.min(dt, _remainingTime);
+    final damage = _remainingDamage * elapsed / _remainingTime;
+    _remainingDamage -= damage;
+    _remainingTime -= elapsed;
+    return damage;
+  }
 }
 
 class _EnemyProjectile {
@@ -1503,7 +1679,7 @@ class _EnemyProjectile {
 
   final Vector2 position;
   final Vector2 velocity;
-  final int damage;
+  final double damage;
   double remainingLifetime = 8;
 }
 
