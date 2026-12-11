@@ -151,4 +151,37 @@ void main() {
     await expectation;
     expect(calls, isNot(contains('showAdWithoutView')));
   });
+
+  test('preserves rewards when the ad starts slowly', () async {
+    var adLoaded = false;
+    await runZoned(
+      () async {
+        var completed = false;
+        final result = RewardedTestAd().show();
+        result.then<void>(
+          (_) => completed = true,
+          onError: (Object error) => completed = true,
+        );
+        final ad = await requested.future;
+        adLoaded = true;
+        ad.rewardedAdLoadCallback.onAdLoaded(ad);
+        await shown.future;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(completed, isFalse);
+
+        ad.onUserEarnedRewardCallback!(ad, RewardItem(1, 'continue'));
+        ad.fullScreenContentCallback!.onAdDismissedFullScreenContent!(ad);
+        expect(await result, isTrue);
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          // Accelerate a show watchdog without affecting the earlier load.
+          if (adLoaded && duration == const Duration(seconds: 30)) {
+            return parent.createTimer(zone, Duration.zero, callback);
+          }
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
+  });
 }
